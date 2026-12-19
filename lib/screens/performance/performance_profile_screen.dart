@@ -57,7 +57,9 @@ class _PerformanceProfileScreenState extends State<PerformanceProfileScreen> {
   }
 
   String _unitForEvent(String event) {
-    if (event.contains('Jump') || event.contains('Throw') || event.contains('Put')) {
+    if (event.contains('Jump') ||
+        event.contains('Throw') ||
+        event.contains('Put')) {
       return 'm';
     }
     return 's';
@@ -89,7 +91,16 @@ class _PerformanceProfileScreenState extends State<PerformanceProfileScreen> {
           _expCtrl.text = existing.trainingExperience!;
         }
       }
-    } catch (_) {}
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Unable to load event profile: $error'),
+            backgroundColor: AppColors.errorRed,
+          ),
+        );
+      }
+    }
     if (mounted) setState(() => _isLoading = false);
   }
 
@@ -113,8 +124,9 @@ class _PerformanceProfileScreenState extends State<PerformanceProfileScreen> {
               ? null
               : double.tryParse(_targetCtrl.text.trim()),
           unit: _unit,
-          trainingExperience:
-              _expCtrl.text.trim().isEmpty ? null : _expCtrl.text.trim(),
+          trainingExperience: _expCtrl.text.trim().isEmpty
+              ? null
+              : _expCtrl.text.trim(),
         ),
       );
       if (!mounted) return;
@@ -168,7 +180,9 @@ class _PerformanceProfileScreenState extends State<PerformanceProfileScreen> {
                       style: const TextStyle(color: AppColors.white),
                       decoration: InputDecoration(
                         labelText: 'Primary Event',
-                        labelStyle: const TextStyle(color: AppColors.mutedWhite),
+                        labelStyle: const TextStyle(
+                          color: AppColors.mutedWhite,
+                        ),
                         filled: true,
                         fillColor: AppColors.inputFill,
                         border: OutlineInputBorder(
@@ -176,7 +190,9 @@ class _PerformanceProfileScreenState extends State<PerformanceProfileScreen> {
                         ),
                       ),
                       items: _events
-                          .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                          .map(
+                            (e) => DropdownMenuItem(value: e, child: Text(e)),
+                          )
                           .toList(),
                       onChanged: (val) {
                         if (val == null) return;
@@ -189,16 +205,24 @@ class _PerformanceProfileScreenState extends State<PerformanceProfileScreen> {
                     const SizedBox(height: 14),
                     _numField('Personal Best ($_unit) — Optional', _pbCtrl),
                     const SizedBox(height: 12),
-                    _numField('Latest Performance ($_unit) — Optional', _latestCtrl),
+                    _numField(
+                      'Latest Performance ($_unit) — Optional',
+                      _latestCtrl,
+                    ),
                     const SizedBox(height: 12),
-                    _numField('Target Performance ($_unit) — Optional', _targetCtrl),
+                    _numField(
+                      'Target Performance ($_unit) — Optional',
+                      _targetCtrl,
+                    ),
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: _expCtrl,
                       style: const TextStyle(color: AppColors.white),
                       decoration: InputDecoration(
                         labelText: 'Training Experience (Optional)',
-                        labelStyle: const TextStyle(color: AppColors.mutedWhite),
+                        labelStyle: const TextStyle(
+                          color: AppColors.mutedWhite,
+                        ),
                         filled: true,
                         fillColor: AppColors.inputFill,
                         border: OutlineInputBorder(
@@ -239,9 +263,7 @@ class _PerformanceProfileScreenState extends State<PerformanceProfileScreen> {
         labelStyle: const TextStyle(color: AppColors.mutedWhite),
         filled: true,
         fillColor: AppColors.inputFill,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
   }

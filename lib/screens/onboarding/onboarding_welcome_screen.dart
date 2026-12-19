@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/athlete_onboarding_data.dart';
@@ -24,9 +25,28 @@ class OnboardingWelcomeScreen extends StatelessWidget {
     final auth = authService ?? AuthService();
     try {
       await auth.signOut();
+    } on FirebaseAuthException catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.message?.trim().isNotEmpty == true
+              ? 'Unable to log out: ${error.message}'
+              : 'Unable to log out. Please try again.'),
+          backgroundColor: AppColors.errorRed,
+        ),
+      );
+      return;
     } catch (_) {
-      // Proceed back to login screen even if sign-out fails.
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to log out. Please try again.'),
+          backgroundColor: AppColors.errorRed,
+        ),
+      );
+      return;
     }
+
     if (!context.mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(

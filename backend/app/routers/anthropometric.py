@@ -12,6 +12,25 @@ from app.services.auth_service import AuthenticatedUser, get_current_firebase_us
 router = APIRouter(prefix="/api/anthropometric", tags=["Anthropometric"])
 
 COLLECTION = "anthropometric_profiles"
+HISTORY_COLLECTION = "anthropometric_history"
+CURRENT_DOCUMENT = "current"
+
+
+def _current_profile_ref(db, uid: str):
+    return (
+        db.collection("athletes")
+        .document(uid)
+        .collection(COLLECTION)
+        .document(CURRENT_DOCUMENT)
+    )
+
+
+def _history_collection(db, uid: str):
+    return (
+        db.collection("athletes")
+        .document(uid)
+        .collection(HISTORY_COLLECTION)
+    )
 
 
 def _serialize_doc(doc_id: str, data: dict) -> dict:
@@ -70,12 +89,31 @@ def create_anthropometric_profile(
         "created_at": firestore.SERVER_TIMESTAMP,
         "updated_at": firestore.SERVER_TIMESTAMP,
     }
-    doc_ref = db.collection(COLLECTION).document()
-    doc_ref.set(doc_data)
+    doc_ref = _current_profile_ref(db, current_user.uid)
+    try:
+        existing = doc_ref.get()
+        if existing.exists:
+            doc_data.pop("created_at", None)
+        else:
+            doc_data["created_at"] = firestore.SERVER_TIMESTAMP
+        doc_ref.set(doc_data, merge=True)
+        if not payload.is_draft:
+            history_data = {
+                **doc_data,
+                "status": "completed",
+                "created_at": firestore.SERVER_TIMESTAMP,
+                "updated_at": firestore.SERVER_TIMESTAMP,
+            }
+            _history_collection(db, current_user.uid).document().set(history_data)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to save anthropometric measurements in Firestore.",
+        ) from exc
     return {
         "success": True,
         "message": "Anthropometric profile saved",
-        "data": _serialize_doc(doc_ref.id, doc_data),
+        "data": _serialize_doc(CURRENT_DOCUMENT, doc_data),
     }
 
 
@@ -84,15 +122,13 @@ def get_latest_anthropometric_profile(
     current_user: AuthenticatedUser = Depends(get_current_firebase_user),
     db=Depends(get_db),
 ):
-    docs = (
-        db.collection(COLLECTION)
-        .where("uid", "==", current_user.uid)
-        .stream()
-    )
-    records = [_serialize_doc(d.id, d.to_dict() or {}) for d in docs]
-    if not records:
+    snapshot = _current_profile_ref(db, current_user.uid).get()
+    if not snapshot.exists:
         return {"success": True, "data": None}
-    return {"success": True, "data": records[-1]}
+    return {
+        "success": True,
+        "data": _serialize_doc(CURRENT_DOCUMENT, snapshot.to_dict() or {}),
+    }
 
 
 @router.get("/history")
@@ -100,11 +136,7 @@ def get_anthropometric_history(
     current_user: AuthenticatedUser = Depends(get_current_firebase_user),
     db=Depends(get_db),
 ):
-    docs = (
-        db.collection(COLLECTION)
-        .where("uid", "==", current_user.uid)
-        .stream()
-    )
+    docs = _history_collection(db, current_user.uid).stream()
     records = [_serialize_doc(d.id, d.to_dict() or {}) for d in docs]
     return {"success": True, "data": records}
 
@@ -116,7 +148,12 @@ def update_anthropometric_profile(
     current_user: AuthenticatedUser = Depends(get_current_firebase_user),
     db=Depends(get_db),
 ):
-    doc_ref = db.collection(COLLECTION).document(profile_id)
+    if profile_id != CURRENT_DOCUMENT:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Only the 'current' anthropometric profile can be updated.",
+        )
+    doc_ref = _current_profile_ref(db, current_user.uid)
     snapshot = doc_ref.get()
     if not snapshot.exists:
         raise HTTPException(
@@ -135,12 +172,29 @@ def update_anthropometric_profile(
     if "height_cm" in merged and "weight_kg" in merged:
         updates["bmi"] = calculate_bmi(merged["weight_kg"], merged["height_cm"])
     updates["updated_at"] = firestore.SERVER_TIMESTAMP
-    doc_ref.set(updates, merge=True)
+    try:
+        doc_ref.set(updates, merge=True)
+        effective_draft = updates.get("is_draft", existing.get("is_draft", False))
+        if not effective_draft:
+            history_data = {
+                **existing,
+                **updates,
+                "uid": current_user.uid,
+                "status": "completed",
+                "created_at": firestore.SERVER_TIMESTAMP,
+                "updated_at": firestore.SERVER_TIMESTAMP,
+            }
+            _history_collection(db, current_user.uid).document().set(history_data)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to update anthropometric measurements in Firestore.",
+        ) from exc
 
     return {
         "success": True,
         "message": "Anthropometric profile updated",
-        "data": _serialize_doc(profile_id, {**existing, **updates}),
+        "data": _serialize_doc(CURRENT_DOCUMENT, {**existing, **updates}),
     }
 
 
@@ -150,7 +204,12 @@ def delete_anthropometric_profile(
     current_user: AuthenticatedUser = Depends(get_current_firebase_user),
     db=Depends(get_db),
 ):
-    doc_ref = db.collection(COLLECTION).document(profile_id)
+    if profile_id != CURRENT_DOCUMENT:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Only the 'current' anthropometric profile can be deleted.",
+        )
+    doc_ref = _current_profile_ref(db, current_user.uid)
     snapshot = doc_ref.get()
     if not snapshot.exists:
         raise HTTPException(
@@ -163,5 +222,11 @@ def delete_anthropometric_profile(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorized to delete this profile.",
         )
-    doc_ref.delete()
+    try:
+        doc_ref.delete()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to delete anthropometric measurements from Firestore.",
+        ) from exc
     return {"success": True, "message": "Anthropometric profile deleted"}

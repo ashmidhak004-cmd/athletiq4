@@ -24,6 +24,7 @@ class _AnthropometricSummaryScreenState
     extends State<AnthropometricSummaryScreen> {
   final _service = AnthropometricService();
   List<AnthropometricProfile> _history = const [];
+  String? _historyError;
 
   @override
   void initState() {
@@ -34,8 +35,18 @@ class _AnthropometricSummaryScreenState
   Future<void> _loadHistory() async {
     try {
       final list = await _service.getHistory(widget.uid);
-      if (mounted) setState(() => _history = list);
-    } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _history = list;
+          _historyError = null;
+        });
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _historyError = 'Unable to load measurement history: $error';
+      });
+    }
   }
 
   @override
@@ -135,6 +146,13 @@ class _AnthropometricSummaryScreenState
                     style: const TextStyle(color: AppColors.mutedWhite, fontSize: 13),
                   ),
                 ),
+              ),
+            ],
+            if (_historyError != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                _historyError!,
+                style: const TextStyle(color: AppColors.errorRed, fontSize: 13),
               ),
             ],
           ],

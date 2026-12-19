@@ -7,24 +7,84 @@ router = APIRouter(tags=["Dashboard & Profile Completion"])
 
 
 def _compute_completion(uid: str, db) -> dict:
-    anthro_docs = list(
-        db.collection("anthropometric_profiles").where("uid", "==", uid).stream()
+    anthro_ref = (
+        db.collection("athletes")
+        .document(uid)
+        .collection("anthropometric_profiles")
+        .document("current")
     )
-    fitness_docs = list(
-        db.collection("fitness_assessments").where("uid", "==", uid).stream()
+    anthro_doc = anthro_ref.get()
+    anthro_data = anthro_doc.to_dict() or {} if anthro_doc.exists else {}
+
+    if anthro_doc.exists:
+        if anthro_data.get("status") == "completed" and anthro_data.get("is_draft") is False:
+            anthro_pct = 100
+        elif anthro_data.get("is_draft") is True or anthro_data.get("status") == "draft":
+            anthro_pct = 50
+        else:
+            anthro_pct = 50
+    else:
+        anthro_pct = 0
+
+    nested = list(
+        db.collection("athletes")
+        .document(uid)
+        .collection("fitness_assessments")
+        .stream()
     )
-    perf_docs = list(
-        db.collection("event_performance").where("uid", "==", uid).stream()
+    docs = nested or list(
+        db.collection("fitness_assessments")
+        .where("uid", "==", uid)
+        .stream()
     )
 
-    anthro_pct = 100 if anthro_docs else 0
+    perf_snapshot = (
+        db.collection("athletes")
+        .document(uid)
+        .collection("event_profiles")
+        .document("current")
+        .get()
+    )
+    if perf_snapshot.exists:
+        perf_docs = [perf_snapshot]
+    else:
+        perf_docs = list(
+            db.collection("event_performance")
+            .where("uid", "==", uid)
+            .limit(1)
+            .stream()
+        )
+
     fitness_categories = {
-        (d.to_dict() or {}).get("category") for d in fitness_docs
+        str((d.to_dict() or {}).get("category", "")).strip()
+        for d in docs
     }
-    fitness_categories.discard(None)
-    fitness_pct = min(100, round((len(fitness_categories) / 5) * 100)) if fitness_docs else 0
-    perf_pct = 100 if perf_docs else 0
+    fitness_categories.discard("")
+    if not docs:
+        fitness_pct = 0
+    elif len(fitness_categories) >= 4:
+        fitness_pct = 100
+    else:
+        fitness_pct = min(99, max(1, round((len(fitness_categories) / 4) * 100)))
+
+    performance_data = (perf_docs[0].to_dict() or {}) if perf_docs else {}
+    performance_draft = (
+        performance_data.get("is_draft") is True
+        or performance_data.get("status") == "draft"
+    )
+    performance_completed = bool(perf_docs) and not performance_draft and (
+        performance_data.get("status") == "completed"
+        or bool(str(performance_data.get("primary_event", "")).strip())
+    )
+    if performance_completed:
+        perf_pct = 100
+    elif perf_docs:
+        perf_pct = 50
+    else:
+        perf_pct = 0
+
     overall_pct = round((anthro_pct + fitness_pct + perf_pct) / 3)
+    overall_pct = min(100, max(0, overall_pct))
 
     def _status(pct: int) -> str:
         if pct >= 100:
@@ -58,18 +118,20 @@ def get_anthropometric_overview(
     current_user: AuthenticatedUser = Depends(get_current_firebase_user),
     db=Depends(get_db),
 ):
-    docs = list(
-        db.collection("anthropometric_profiles")
-        .where("uid", "==", current_user.uid)
-        .stream()
+    snapshot = (
+        db.collection("athletes")
+        .document(current_user.uid)
+        .collection("anthropometric_profiles")
+        .document("current")
+        .get()
     )
-    if not docs:
+    if not snapshot.exists:
         return {"success": True, "data": None}
-    latest = docs[-1].to_dict() or {}
+    latest = snapshot.to_dict() or {}
     return {
         "success": True,
         "data": {
-            "id": docs[-1].id,
+            "id": snapshot.id,
             "height_cm": latest.get("height_cm"),
             "weight_kg": latest.get("weight_kg"),
             "bmi": latest.get("bmi"),
@@ -83,7 +145,13 @@ def get_fitness_overview(
     current_user: AuthenticatedUser = Depends(get_current_firebase_user),
     db=Depends(get_db),
 ):
-    docs = list(
+    nested = list(
+        db.collection("athletes")
+        .document(current_user.uid)
+        .collection("fitness_assessments")
+        .stream()
+    )
+    docs = nested or list(
         db.collection("fitness_assessments")
         .where("uid", "==", current_user.uid)
         .stream()
@@ -108,18 +176,40 @@ def get_performance_overview(
     current_user: AuthenticatedUser = Depends(get_current_firebase_user),
     db=Depends(get_db),
 ):
-    docs = list(
+    snapshot = (
+        db.collection("athletes")
+        .document(current_user.uid)
+        .collection("event_profiles")
+        .document("current")
+        .get()
+    )
+    if snapshot.exists:
+        latest = snapshot.to_dict() or {}
+        return {
+            "success": True,
+            "data": {
+                "id": snapshot.id,
+                "primary_event": latest.get("primary_event"),
+                "personal_best": latest.get("personal_best"),
+                "latest_performance": latest.get("latest_performance"),
+                "unit": latest.get("unit", "s"),
+                "competitions": latest.get("competitions", []),
+            },
+        }
+
+    legacy = list(
         db.collection("event_performance")
         .where("uid", "==", current_user.uid)
+        .limit(1)
         .stream()
     )
-    if not docs:
+    if not legacy:
         return {"success": True, "data": None}
-    latest = docs[-1].to_dict() or {}
+    latest = legacy[0].to_dict() or {}
     return {
         "success": True,
         "data": {
-            "id": docs[-1].id,
+            "id": legacy[0].id,
             "primary_event": latest.get("primary_event"),
             "personal_best": latest.get("personal_best"),
             "latest_performance": latest.get("latest_performance"),

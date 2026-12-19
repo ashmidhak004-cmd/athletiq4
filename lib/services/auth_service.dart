@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 
 /// Starter service for Firebase Authentication in AthletiQ.
 ///
@@ -110,5 +111,15 @@ class AuthService {
   /// Signs out the current user.
   Future<void> signOut() {
     return _auth.signOut();
+  }
+
+  bool get isAuthenticated => currentUser != null;
+
+  /// Configures persistent browser sessions. Android/iOS use Firebase's
+  /// platform-native persistent session behavior automatically.
+  Future<void> ensurePersistentSession() async {
+    if (kIsWeb) {
+      await _auth.setPersistence(Persistence.LOCAL);
+    }
   }
 }

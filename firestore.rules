@@ -30,8 +30,38 @@ service cloud.firestore {
         && (!('uid' in resource.data) || request.resource.data.uid == resource.data.uid);
       allow delete: if false;
 
+      match /anthropometric_profiles/{profileId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.uid == userId;
+        allow update: if isOwner(userId)
+          && resource.data.uid == userId
+          && request.resource.data.uid == resource.data.uid;
+        allow delete: if isOwner(userId)
+          && resource.data.uid == userId;
+      }
+
+      match /anthropometric_history/{historyId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.uid == userId
+          && request.resource.data.status == 'completed';
+        allow update: if isOwner(userId)
+          && resource.data.uid == userId
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.status == 'completed';
+        allow delete: if false;
+      }
+
       match /fitness_assessments/{assessmentId} {
-        allow read, write: if isOwner(userId);
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.uid == userId;
+        allow update: if isOwner(userId)
+          && resource.data.uid == userId
+          && request.resource.data.uid == resource.data.uid;
+        allow delete: if isOwner(userId)
+          && resource.data.uid == userId;
       }
 
       match /training_plans/{planId} {
@@ -40,6 +70,17 @@ service cloud.firestore {
 
       match /performance_records/{recordId} {
         allow read, write: if isOwner(userId);
+      }
+
+      match /event_profiles/{profileId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.uid == userId;
+        allow update: if isOwner(userId)
+          && resource.data.uid == userId
+          && request.resource.data.uid == resource.data.uid;
+        allow delete: if isOwner(userId)
+          && resource.data.uid == userId;
       }
     }
 

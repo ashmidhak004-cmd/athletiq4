@@ -32,6 +32,7 @@ class _AthleteOnboardingScreenState extends State<AthleteOnboardingScreen> {
   final DashboardService _dashboardService = DashboardService();
   ProfileCompletionSummary _completion = const ProfileCompletionSummary();
   bool _isLoading = true;
+  String? _completionError;
 
   @override
   void initState() {
@@ -42,16 +43,31 @@ class _AthleteOnboardingScreenState extends State<AthleteOnboardingScreen> {
   Future<void> _loadCompletion() async {
     setState(() => _isLoading = true);
     try {
-      final summary =
-          await _dashboardService.getProfileCompletion(widget.athleteData.uid);
+      final summary = await _dashboardService.getProfileCompletion(
+        widget.athleteData.uid,
+      );
       if (mounted) {
         setState(() {
           _completion = summary;
+          _completionError = null;
           _isLoading = false;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+    } catch (error, stackTrace) {
+      debugPrint('Unable to load onboarding completion: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (mounted) {
+        setState(() {
+          _completionError = 'Unable to load onboarding progress: $error';
+          _isLoading = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(_completionError!),
+            backgroundColor: AppColors.errorRed,
+          ),
+        );
+      }
     }
   }
 
@@ -71,7 +87,7 @@ class _AthleteOnboardingScreenState extends State<AthleteOnboardingScreen> {
   String _buttonLabel(String status) {
     switch (status) {
       case 'Completed':
-        return 'View';
+        return 'Edit';
       case 'In Progress':
         return 'Continue';
       default:
@@ -187,7 +203,9 @@ class _AthleteOnboardingScreenState extends State<AthleteOnboardingScreen> {
                           color: AppColors.cardNavy,
                           borderRadius: BorderRadius.circular(18),
                           border: Border.all(
-                            color: AppColors.inputBorder.withValues(alpha: 0.75),
+                            color: AppColors.inputBorder.withValues(
+                              alpha: 0.75,
+                            ),
                           ),
                         ),
                         child: Column(
@@ -235,13 +253,13 @@ class _AthleteOnboardingScreenState extends State<AthleteOnboardingScreen> {
                       _PillarCard(
                         number: 'PROFILE 01',
                         title: 'ANTHROPOMETRIC PROFILE',
-                        description:
-                            'Height, weight, arm span, sitting height, leg length, stride length, and optional body fat.',
+                        description: 'Height, weight, arm span, sitting height, leg length, stride length, and optional body fat.',
                         icon: Icons.accessibility_new_rounded,
                         percentage: _completion.anthropometricPercentage,
                         status: _completion.anthropometricStatus,
-                        buttonLabel:
-                            _buttonLabel(_completion.anthropometricStatus),
+                        buttonLabel: _buttonLabel(
+                          _completion.anthropometricStatus,
+                        ),
                         onPressed: () async {
                           await Navigator.of(context).push(
                             MaterialPageRoute<void>(
@@ -257,8 +275,7 @@ class _AthleteOnboardingScreenState extends State<AthleteOnboardingScreen> {
                       _PillarCard(
                         number: 'PROFILE 02',
                         title: 'FITNESS ASSESSMENT PROFILE',
-                        description:
-                            'Strength, speed, endurance, flexibility, and coordination & agility evaluations.',
+                        description: 'Strength, speed, endurance, flexibility, and coordination & agility evaluations.',
                         icon: Icons.fitness_center_rounded,
                         percentage: _completion.fitnessPercentage,
                         status: _completion.fitnessStatus,
@@ -278,13 +295,13 @@ class _AthleteOnboardingScreenState extends State<AthleteOnboardingScreen> {
                       _PillarCard(
                         number: 'PROFILE 03',
                         title: 'EVENT & PERFORMANCE PROFILE',
-                        description:
-                            'Record your athletics events, personal bests and performance history.',
+                        description: 'Record your athletics events, personal bests and performance history.',
                         icon: Icons.emoji_events_outlined,
                         percentage: _completion.performancePercentage,
                         status: _completion.performanceStatus,
-                        buttonLabel:
-                            _buttonLabel(_completion.performanceStatus),
+                        buttonLabel: _buttonLabel(
+                          _completion.performanceStatus,
+                        ),
                         onPressed: () async {
                           await Navigator.of(context).push(
                             MaterialPageRoute<void>(
@@ -296,6 +313,17 @@ class _AthleteOnboardingScreenState extends State<AthleteOnboardingScreen> {
                           _loadCompletion();
                         },
                       ),
+                      if (_completionError != null) ...[
+                        const SizedBox(height: 20),
+                        Text(
+                          _completionError!,
+                          style: const TextStyle(
+                            color: AppColors.errorRed,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -381,8 +409,10 @@ class _PillarCard extends StatelessWidget {
                 ),
               ),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: AppColors.inputFill,
                   borderRadius: BorderRadius.circular(20),

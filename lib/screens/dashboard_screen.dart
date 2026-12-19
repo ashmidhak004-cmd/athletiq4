@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/athlete_onboarding_data.dart';
@@ -5,11 +6,15 @@ import '../models/athlete_profile_models.dart';
 import '../services/auth_service.dart';
 import '../services/dashboard_service.dart';
 import '../services/firestore_service.dart';
-import '../services/performance_service.dart';
 import '../theme/app_colors.dart';
 import 'login_screen.dart';
 import 'onboarding/athlete_onboarding_screen.dart';
 import 'performance/performance_profile_screen.dart';
+import 'fitness/fitness_intro_screen.dart';
+import 'modules/athlete_profile_module_screen.dart';
+import 'modules/injury_recovery_module_screen.dart';
+import 'modules/movement_analysis_module_screen.dart';
+import 'modules/training_plan_module_screen.dart';
 
 /// Main athlete dashboard with 5-tab navigation and live Firestore/FastAPI data.
 class DashboardScreen extends StatefulWidget {
@@ -30,12 +35,9 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   final DashboardService _dashboardService = DashboardService();
-  final PerformanceService _perfService = PerformanceService();
 
   int _currentIndex = 0;
-  bool _isLoading = true;
   ProfileCompletionSummary _completion = const ProfileCompletionSummary();
-  EventPerformanceProfile? _performance;
 
   @override
   void initState() {
@@ -44,21 +46,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _loadDashboardData() async {
-    setState(() => _isLoading = true);
     final uid = widget.athleteData.uid;
+
     try {
-      final results = await Future.wait([
-        _dashboardService.getProfileCompletion(uid),
-        _perfService.getLatestPerformance(uid),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _completion = results[0] as ProfileCompletionSummary;
-        _performance = results[1] as EventPerformanceProfile?;
-        _isLoading = false;
-      });
-    } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      final summary = await _dashboardService.getProfileCompletion(uid);
+      if (mounted) {
+        setState(() {
+          _completion = summary;
+        });
+      }
+    } catch (error, stackTrace) {
+      debugPrint('Unable to load dashboard completion: $error');
+      debugPrintStack(stackTrace: stackTrace);
     }
   }
 
@@ -66,7 +65,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final auth = widget.authService ?? AuthService();
     try {
       await auth.signOut();
-    } catch (_) {}
+    } on FirebaseAuthException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error.message?.trim().isNotEmpty == true
+                ? 'Unable to log out: ${error.message}'
+                : 'Unable to log out. Please try again.',
+          ),
+          backgroundColor: AppColors.errorRed,
+        ),
+      );
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to log out. Please try again.'),
+          backgroundColor: AppColors.errorRed,
+        ),
+      );
+      return;
+    }
+
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(
@@ -82,59 +104,107 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.darkNavy,
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [AppColors.darkNavy, AppColors.navySurface],
-          ),
+      backgroundColor: const Color(0xFF020D26),
+      body: SafeArea(
+        bottom: false,
+        child: IndexedStack(
+          index: _currentIndex,
+          children: [
+            _buildHomeTab(),
+            AthleteProfileModuleScreen(athleteData: widget.athleteData),
+            _buildTrainingTab(),
+            _buildAnalysisTab(),
+            _buildMoreTab(),
+          ],
         ),
-        child: SafeArea(
-          child: IndexedStack(
-            index: _currentIndex,
+      ),
+      bottomNavigationBar: _buildBottomNavigation(),
+    );
+  }
+
+  Widget _buildBottomNavigation() {
+    const selectedColor = Color(0xFF12C5F5);
+    const unselectedColor = Color(0xFFA7B9D8);
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFF07162F),
+        border: Border(top: BorderSide(color: Color(0xFF243E68), width: 0.8)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 70,
+          child: Row(
             children: [
-              _buildHomeTab(),
-              _buildModulesTab(),
-              _buildTrainingTab(),
-              _buildProgressTab(),
-              _buildProfileTab(),
+              _navItem(
+                Icons.home_rounded,
+                'Home',
+                0,
+                selectedColor,
+                unselectedColor,
+              ),
+              _navItem(
+                Icons.person_outline_rounded,
+                'Profile',
+                1,
+                selectedColor,
+                unselectedColor,
+              ),
+              _navItem(
+                Icons.fitness_center_rounded,
+                'Training',
+                2,
+                selectedColor,
+                unselectedColor,
+              ),
+              _navItem(
+                Icons.bar_chart_rounded,
+                'Analysis',
+                3,
+                selectedColor,
+                unselectedColor,
+              ),
+              _navItem(
+                Icons.more_horiz_rounded,
+                'More',
+                4,
+                selectedColor,
+                unselectedColor,
+              ),
             ],
           ),
         ),
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _currentIndex,
-        onTap: (index) => setState(() => _currentIndex = index),
-        type: BottomNavigationBarType.fixed,
-        backgroundColor: AppColors.darkNavy,
-        selectedItemColor: AppColors.electricBlueBright,
-        unselectedItemColor: AppColors.hintWhite,
-        selectedFontSize: 12,
-        unselectedFontSize: 11.5,
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_rounded),
-            label: 'Home',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.grid_view_rounded),
-            label: 'Modules',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.directions_run_rounded),
-            label: 'Training',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.show_chart_rounded),
-            label: 'Progress',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.person_outline_rounded),
-            label: 'Profile',
-          ),
-        ],
+    );
+  }
+
+  Widget _navItem(
+    IconData icon,
+    String label,
+    int index,
+    Color selected,
+    Color unselected,
+  ) {
+    final isSelected = _currentIndex == index;
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => _currentIndex = index),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 26, color: isSelected ? selected : unselected),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: TextStyle(
+                color: isSelected ? selected : unselected,
+                fontSize: 13,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -146,220 +216,347 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     return RefreshIndicator(
       onRefresh: _loadDashboardData,
-      color: AppColors.electricBlueBright,
+      color: const Color(0xFF12C5F5),
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildHeader(displayName),
-            const SizedBox(height: 18),
-            _buildProfileOverviewCard(),
-            const SizedBox(height: 16),
-            _buildTodaysTrainingCard(),
+            _buildHeader(),
+            const SizedBox(height: 26),
+            _buildWelcomeRow(displayName),
+            const SizedBox(height: 22),
+            _buildProfileCompletionCard(),
+            const SizedBox(height: 20),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                const spacing = 18.0;
+                final width = (constraints.maxWidth - spacing) / 2;
+                return Wrap(
+                  spacing: spacing,
+                  runSpacing: 18,
+                  children: [
+                    _featureCard(
+                      width,
+                      'Athlete Profile',
+                      Icons.person_outline_rounded,
+                      const Color(0xFF12C5F5),
+                      () => setState(() => _currentIndex = 1),
+                    ),
+                    _featureCard(
+                      width,
+                      'Fitness Assessment',
+                      Icons.bar_chart_rounded,
+                      const Color(0xFF12C5F5),
+                      () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                FitnessIntroScreen(uid: widget.athleteData.uid),
+                          ),
+                        );
+                        _loadDashboardData();
+                      },
+                    ),
+                    _featureCard(
+                      width,
+                      'Training Plan',
+                      Icons.calendar_month_rounded,
+                      const Color(0xFF12C5F5),
+                      () => setState(() => _currentIndex = 2),
+                    ),
+                    _featureCard(
+                      width,
+                      'Movement Analysis',
+                      Icons.camera_alt_outlined,
+                      const Color(0xFF12C5F5),
+                      () => setState(() => _currentIndex = 3),
+                    ),
+                    _featureCard(
+                      width,
+                      'Performance Monitoring',
+                      Icons.show_chart_rounded,
+                      const Color(0xFF12C5F5),
+                      () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => PerformanceProfileScreen(
+                              uid: widget.athleteData.uid,
+                            ),
+                          ),
+                        );
+                        _loadDashboardData();
+                      },
+                    ),
+                    _featureCard(
+                      width,
+                      'Injury & Recovery',
+                      Icons.health_and_safety_outlined,
+                      const Color(0xFFFF4F78),
+                      () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const InjuryRecoveryModuleScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                );
+              },
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildHeader(String displayName) {
+  Widget _buildHeader() {
     return Row(
       children: [
         Container(
-          width: 48,
-          height: 48,
+          width: 62,
+          height: 62,
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [AppColors.electricBlueBright, AppColors.electricBlue],
-            ),
-            borderRadius: BorderRadius.circular(14),
+            color: const Color(0xFF078CF5),
+            borderRadius: BorderRadius.circular(18),
           ),
-          child: const Icon(Icons.bolt_rounded, color: AppColors.white, size: 28),
+          child: const Icon(Icons.bolt_rounded, color: Colors.white, size: 38),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 14),
+        const Expanded(
+          child: Text(
+            'AthletiQ',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 31,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Notifications',
+          onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No new notifications.')),
+          ),
+          icon: const Icon(
+            Icons.notifications_none_rounded,
+            color: Colors.white,
+            size: 30,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildWelcomeRow(String displayName) {
+    final firstName = displayName.trim().split(RegExp(r'\s+')).first;
+    return Row(
+      children: [
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Hello, $displayName!',
+                'Hi, $firstName 👋',
                 style: const TextStyle(
-                  color: AppColors.white,
-                  fontSize: 20,
+                  color: Colors.white,
+                  fontSize: 31,
                   fontWeight: FontWeight.w800,
                 ),
               ),
+              const SizedBox(height: 6),
               const Text(
-                'Train Smarter. Perform Better.',
-                style: TextStyle(color: AppColors.mutedWhite, fontSize: 13),
+                'Ready for your next session?',
+                style: TextStyle(color: Color(0xFFA7B9D8), fontSize: 19),
               ),
             ],
           ),
         ),
-        IconButton(
-          tooltip: 'Notifications',
-          onPressed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('No new notifications.')),
-            );
-          },
-          icon: const Icon(Icons.notifications_none_rounded, color: AppColors.white),
-        ),
-        IconButton(
-          tooltip: 'Logout',
-          onPressed: _handleLogout,
-          icon: const Icon(Icons.logout_rounded, color: AppColors.mutedWhite),
+        Container(
+          width: 112,
+          height: 112,
+          margin: const EdgeInsets.only(left: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF172F58), Color(0xFF0A1B38)],
+            ),
+          ),
+          child: const Icon(
+            Icons.directions_run_rounded,
+            color: Color(0xFFCBD9F2),
+            size: 72,
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildProfileOverviewCard() {
-    return _sectionCard(
-      title: 'Athlete Profile Overview',
-      trailing: Text(
-        _isLoading ? '...' : '${_completion.overallPercentage}%',
-        style: const TextStyle(
-          color: AppColors.electricBlueBright,
-          fontWeight: FontWeight.w800,
-          fontSize: 16,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(
-              value: _completion.overallPercentage / 100.0,
-              minHeight: 8,
-              backgroundColor: AppColors.inputFill,
-              valueColor: const AlwaysStoppedAnimation<Color>(
-                AppColors.electricBlueBright,
-              ),
+  Widget _buildProfileCompletionCard() {
+    final completedSections = [
+      _completion.anthropometricStatus,
+      _completion.fitnessStatus,
+      _completion.performanceStatus,
+    ].where((status) => status == 'Completed').length;
+
+    return InkWell(
+      onTap: () async {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => AthleteOnboardingScreen(
+              athleteData: widget.athleteData,
+              authService: widget.authService,
+              firestoreService: widget.firestoreService,
             ),
           ),
-          const SizedBox(height: 12),
-          _statusRow('Anthropometric Profile', _completion.anthropometricStatus),
-          const SizedBox(height: 6),
-          _statusRow('Fitness Assessment Profile', _completion.fitnessStatus),
-          const SizedBox(height: 6),
-          _statusRow('Event & Performance Profile', _completion.performanceStatus),
-          const SizedBox(height: 14),
-          ElevatedButton(
-            onPressed: () async {
-              await Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => AthleteOnboardingScreen(
-                    athleteData: widget.athleteData,
-                    authService: widget.authService,
-                    firestoreService: widget.firestoreService,
+        );
+        _loadDashboardData();
+      },
+      borderRadius: BorderRadius.circular(28),
+      child: Container(
+        height: 176,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF172F58), Color(0xFF0A1B38)],
+          ),
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: const Color(0xFF078CF5), width: 1.2),
+        ),
+        child: Row(
+          children: [
+            SizedBox.square(
+              dimension: 116,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  CircularProgressIndicator(
+                    value: (_completion.overallPercentage / 100).clamp(
+                      0.0,
+                      1.0,
+                    ),
+                    strokeWidth: 10,
+                    backgroundColor: const Color(0xFF244173),
+                    valueColor: const AlwaysStoppedAnimation<Color>(
+                      Color(0xFF12C5F5),
+                    ),
                   ),
-                ),
-              );
-              _loadDashboardData();
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.electricBlue,
-              foregroundColor: AppColors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                  Text(
+                    '${_completion.overallPercentage}%',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 30,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
               ),
             ),
-            child: const Text('Continue Profile'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _statusRow(String label, String status) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(label, style: const TextStyle(color: AppColors.mutedWhite, fontSize: 13.5)),
-        Text(
-          status,
-          style: TextStyle(
-            color: status == 'Completed'
-                ? AppColors.electricBlueBright
-                : AppColors.white,
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildTodaysTrainingCard() {
-    return _sectionCard(
-      title: "Today's Training",
-      child: const Text(
-        'No training plan scheduled for today. Complete your athlete profiles to unlock personalized training.',
-        style: TextStyle(color: AppColors.mutedWhite, fontSize: 13.5, height: 1.4),
-      ),
-    );
-  }
-
-  Widget _buildPerformanceOverviewCard() {
-    final p = _performance;
-    return _sectionCard(
-      title: 'Performance Overview',
-      trailing: TextButton(
-        onPressed: () async {
-          await Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) =>
-                  PerformanceProfileScreen(uid: widget.athleteData.uid),
+            const SizedBox(width: 10),
+            Container(
+              width: 1,
+              height: 96,
+              color: const Color(0xFF7EA0CB).withValues(alpha: 0.6),
             ),
-          );
-          _loadDashboardData();
-        },
-        child: const Text('Open', style: TextStyle(color: AppColors.electricBlueBright)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Profile Completion',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '$completedSections of 3 sections completed',
+                    style: const TextStyle(
+                      color: Color(0xFFA7B9D8),
+                      fontSize: 15,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: Color(0xFFCBD9F2),
+              size: 34,
+            ),
+          ],
+        ),
       ),
-      child: p == null
-          ? const Text(
-              'No athletics event or performance records saved yet.',
-              style: TextStyle(color: AppColors.mutedWhite, fontSize: 13.5),
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    );
+  }
+
+  Widget _featureCard(
+    double width,
+    String title,
+    IconData icon,
+    Color color,
+    VoidCallback onTap,
+  ) {
+    return SizedBox(
+      width: width,
+      height: 112,
+      child: Material(
+        color: const Color(0xFF0B2045),
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: const Color(0xFF1E3F70)),
+            ),
+            child: Row(
               children: [
-                _statusRow('Primary Event', p.primaryEvent),
-                const SizedBox(height: 6),
-                _statusRow(
-                  'Personal Best',
-                  p.personalBest != null ? '${p.personalBest} ${p.unit}' : '—',
-                ),
-                const SizedBox(height: 6),
-                _statusRow(
-                  'Latest Performance',
-                  p.latestPerformance != null
-                      ? '${p.latestPerformance} ${p.unit}'
-                      : '—',
+                SizedBox(width: 48, child: Icon(icon, color: color, size: 43)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 2,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      height: 1.12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                 ),
               ],
             ),
-    );
-  }
-
-  Widget _buildModulesTab() {
-    return AthleteOnboardingScreen(
-      athleteData: widget.athleteData,
-      authService: widget.authService,
-      firestoreService: widget.firestoreService,
+          ),
+        ),
+      ),
     );
   }
 
   Widget _buildTrainingTab() {
+    return const TrainingPlanModuleScreen();
+  }
+
+  Widget _buildAnalysisTab() {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
         const Text(
-          'Training',
+          'Analysis',
           style: TextStyle(
             color: AppColors.white,
             fontSize: 24,
@@ -367,17 +564,82 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        _buildTodaysTrainingCard(),
+        _analysisTile(
+          Icons.directions_run_rounded,
+          'Movement Analysis',
+          'Upload or record exercise videos',
+          () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const MovementAnalysisModuleScreen(),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 12),
+        _analysisTile(
+          Icons.emoji_events_rounded,
+          'Performance Monitoring',
+          'Personal bests and event progress',
+          () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    PerformanceProfileScreen(uid: widget.athleteData.uid),
+              ),
+            );
+          },
+        ),
       ],
     );
   }
 
-  Widget _buildProgressTab() {
+  Widget _analysisTile(
+    IconData icon,
+    String title,
+    String subtitle,
+    VoidCallback onTap,
+  ) {
+    return Material(
+      color: AppColors.cardNavy,
+      borderRadius: BorderRadius.circular(18),
+      child: ListTile(
+        onTap: onTap,
+        contentPadding: const EdgeInsets.all(16),
+        leading: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: AppColors.inputFill,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, color: AppColors.electricBlueBright),
+        ),
+        title: Text(
+          title,
+          style: const TextStyle(
+            color: AppColors.white,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        subtitle: Text(
+          subtitle,
+          style: const TextStyle(color: AppColors.mutedWhite),
+        ),
+        trailing: const Icon(
+          Icons.chevron_right_rounded,
+          color: AppColors.mutedWhite,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMoreTab() {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
         const Text(
-          'Progress',
+          'More',
           style: TextStyle(
             color: AppColors.white,
             fontSize: 24,
@@ -385,89 +647,50 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        _buildProfileOverviewCard(),
-        const SizedBox(height: 16),
-        _buildPerformanceOverviewCard(),
-      ],
-    );
-  }
-
-  Widget _buildProfileTab() {
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        const Text(
+        _analysisTile(
+          Icons.person_rounded,
           'Athlete Profile',
-          style: TextStyle(
-            color: AppColors.white,
-            fontSize: 24,
-            fontWeight: FontWeight.w800,
-          ),
+          'Personal and anthropometric information',
+          () => setState(() => _currentIndex = 1),
         ),
-        const SizedBox(height: 16),
-        _sectionCard(
-          title: widget.athleteData.fullName.isNotEmpty
-              ? widget.athleteData.fullName
-              : 'AthletiQ Athlete',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _statusRow('Email', widget.athleteData.email),
-              const SizedBox(height: 6),
-              _statusRow('Gender', widget.athleteData.gender ?? 'Not specified'),
-              const SizedBox(height: 16),
-              ElevatedButton(
-                onPressed: _handleLogout,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.errorRed,
-                  foregroundColor: AppColors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: const Text('Logout'),
+        const SizedBox(height: 12),
+        _analysisTile(
+          Icons.health_and_safety_rounded,
+          'Injury & Recovery',
+          'Recovery status and injury history',
+          () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const InjuryRecoveryModuleScreen(),
               ),
-            ],
+            );
+          },
+        ),
+        const SizedBox(height: 12),
+        _analysisTile(
+          Icons.settings_rounded,
+          'Settings',
+          'Account and application settings',
+          () {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Settings will be available in a future update.'),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 24),
+        ElevatedButton.icon(
+          onPressed: _handleLogout,
+          icon: const Icon(Icons.logout_rounded),
+          label: const Text('Logout'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.errorRed,
+            foregroundColor: AppColors.white,
+            minimumSize: const Size.fromHeight(50),
           ),
         ),
       ],
     );
   }
-
-  Widget _sectionCard({
-    required String title,
-    required Widget child,
-    Widget? trailing,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.cardNavy,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.inputBorder.withValues(alpha: 0.75)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  color: AppColors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              ?trailing,
-            ],
-          ),
-          const SizedBox(height: 12),
-          child,
-        ],
-      ),
-    );
-  }
-
 }

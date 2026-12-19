@@ -8,6 +8,8 @@ class AthleteOnboardingData {
     this.email = '',
     this.dateOfBirth,
     this.gender,
+    this.age,
+    this.phoneNumber = '',
     this.weightKg = 65.0,
     this.heightCm = 170,
     List<String>? athleticGoals,
@@ -21,6 +23,8 @@ class AthleteOnboardingData {
   final String email;
   DateTime? dateOfBirth;
   String? gender;
+  int? age;
+  String phoneNumber;
   double weightKg;
   int heightCm;
   List<String> athleticGoals;
@@ -60,13 +64,29 @@ class AthleteOnboardingData {
         ? rawGoals.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
         : <String>[];
 
+    final rawAge = map['age'];
+    int? parsedAge = rawAge is num ? rawAge.round() : null;
+    if (parsedAge == null && parsedDob != null) {
+      final now = DateTime.now();
+      parsedAge = now.year - parsedDob.year;
+      if (now.month < parsedDob.month ||
+          (now.month == parsedDob.month && now.day < parsedDob.day)) {
+        parsedAge = parsedAge - 1;
+      }
+    }
+
+    final rawPhone = map['phoneNumber'] ?? map['phone_number'];
+    final parsedPhone = (rawPhone as String?)?.trim() ?? '';
+
     final firestoreName = (map['fullName'] as String?)?.trim() ?? '';
-    final effectiveName =
-        firestoreName.isNotEmpty ? firestoreName : (fallbackName?.trim() ?? '');
+    final effectiveName = firestoreName.isNotEmpty
+        ? firestoreName
+        : (fallbackName?.trim() ?? '');
 
     final firestoreEmail = (map['email'] as String?)?.trim() ?? '';
-    final effectiveEmail =
-        firestoreEmail.isNotEmpty ? firestoreEmail : (fallbackEmail?.trim() ?? '');
+    final effectiveEmail = firestoreEmail.isNotEmpty
+        ? firestoreEmail
+        : (fallbackEmail?.trim() ?? '');
 
     return AthleteOnboardingData(
       uid: (map['uid'] as String?)?.trim().isNotEmpty == true
@@ -76,6 +96,8 @@ class AthleteOnboardingData {
       email: effectiveEmail,
       dateOfBirth: parsedDob,
       gender: map['gender'] as String?,
+      age: parsedAge,
+      phoneNumber: parsedPhone,
       weightKg: parsedWeight.clamp(30.0, 180.0),
       heightCm: parsedHeight.clamp(120, 230),
       athleticGoals: parsedGoals,
@@ -116,9 +138,12 @@ class AthleteOnboardingData {
       'uid': uid,
       'fullName': fullName.trim(),
       if (email.trim().isNotEmpty) 'email': email.trim(),
-      'dateOfBirth':
-          dateOfBirth != null ? Timestamp.fromDate(dateOfBirth!) : null,
+      'dateOfBirth': dateOfBirth != null
+          ? Timestamp.fromDate(dateOfBirth!)
+          : null,
       'gender': gender,
+      'age': age,
+      'phoneNumber': phoneNumber.trim(),
       'weightKg': double.parse(weightKg.toStringAsFixed(1)),
       'heightCm': heightCm,
       'athleticGoals': List<String>.from(athleticGoals),

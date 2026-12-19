@@ -2,7 +2,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'firebase_options.dart';
-import 'screens/login_screen.dart';
+import 'screens/auth_gate.dart';
+import 'services/auth_service.dart';
 import 'theme/app_colors.dart';
 
 Future<void> main() async {
@@ -10,6 +11,10 @@ Future<void> main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+
+  final authService = AuthService();
+  await authService.ensurePersistentSession();
+
   runApp(const AthletiQApp());
 }
 
@@ -33,7 +38,7 @@ class AthletiQApp extends StatelessWidget {
           surface: AppColors.navySurface,
         ),
       ),
-      home: const LoginScreen(),
+      home: const AuthGate(),
     );
   }
 }

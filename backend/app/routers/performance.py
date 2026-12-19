@@ -10,7 +10,18 @@ from app.services.auth_service import AuthenticatedUser, get_current_firebase_us
 
 router = APIRouter(prefix="/api/event-performance", tags=["Event & Performance"])
 
-COLLECTION = "event_performance"
+COLLECTION = "event_profiles"
+LEGACY_COLLECTION = "event_performance"
+CURRENT_DOCUMENT = "current"
+
+
+def _event_profile_ref(db, uid: str):
+    return (
+        db.collection("athletes")
+        .document(uid)
+        .collection(COLLECTION)
+        .document(CURRENT_DOCUMENT)
+    )
 
 
 def _serialize_doc(doc_id: str, data: dict) -> dict:
@@ -55,8 +66,11 @@ def create_event_performance(
         "created_at": firestore.SERVER_TIMESTAMP,
         "updated_at": firestore.SERVER_TIMESTAMP,
     }
-    doc_ref = db.collection(COLLECTION).document()
-    doc_ref.set(doc_data)
+    doc_ref = _event_profile_ref(db, current_user.uid)
+    doc_ref.set(
+        {**doc_data, "status": "completed", "is_draft": False},
+        merge=True,
+    )
     return {
         "success": True,
         "message": "Event & performance profile saved",
@@ -69,15 +83,24 @@ def get_event_performance(
     current_user: AuthenticatedUser = Depends(get_current_firebase_user),
     db=Depends(get_db),
 ):
-    docs = (
-        db.collection(COLLECTION)
+    snapshot = _event_profile_ref(db, current_user.uid).get()
+    if snapshot.exists:
+        return {
+            "success": True,
+            "data": _serialize_doc(CURRENT_DOCUMENT, snapshot.to_dict() or {}),
+        }
+
+    legacy = list(
+        db.collection(LEGACY_COLLECTION)
         .where("uid", "==", current_user.uid)
         .stream()
     )
-    records = [_serialize_doc(d.id, d.to_dict() or {}) for d in docs]
-    if not records:
+    if not legacy:
         return {"success": True, "data": None}
-    return {"success": True, "data": records[-1]}
+    return {
+        "success": True,
+        "data": _serialize_doc(legacy[-1].id, legacy[-1].to_dict() or {}),
+    }
 
 
 @router.get("/history")
@@ -86,7 +109,7 @@ def get_event_performance_history(
     db=Depends(get_db),
 ):
     docs = (
-        db.collection(COLLECTION)
+        db.collection(LEGACY_COLLECTION)
         .where("uid", "==", current_user.uid)
         .stream()
     )
@@ -101,7 +124,12 @@ def update_event_performance(
     current_user: AuthenticatedUser = Depends(get_current_firebase_user),
     db=Depends(get_db),
 ):
-    doc_ref = db.collection(COLLECTION).document(performance_id)
+    if performance_id != CURRENT_DOCUMENT:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Only the 'current' event profile can be updated.",
+        )
+    doc_ref = _event_profile_ref(db, current_user.uid)
     snapshot = doc_ref.get()
     if not snapshot.exists:
         raise HTTPException(
@@ -139,7 +167,12 @@ def delete_event_performance(
     current_user: AuthenticatedUser = Depends(get_current_firebase_user),
     db=Depends(get_db),
 ):
-    doc_ref = db.collection(COLLECTION).document(performance_id)
+    if performance_id != CURRENT_DOCUMENT:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Only the 'current' event profile can be deleted.",
+        )
+    doc_ref = _event_profile_ref(db, current_user.uid)
     snapshot = doc_ref.get()
     if not snapshot.exists:
         raise HTTPException(

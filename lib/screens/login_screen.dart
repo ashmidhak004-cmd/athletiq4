@@ -10,11 +10,7 @@ import 'register_screen.dart';
 
 /// Welcome and login screen for AthletiQ.
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({
-    super.key,
-    this.authService,
-    this.firestoreService,
-  });
+  const LoginScreen({super.key, this.authService, this.firestoreService});
 
   final AuthService? authService;
   final FirestoreService? firestoreService;
@@ -95,8 +91,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage =
-            'Signed in, but could not load your athlete profile. Please check your connection and try again.';
+        _errorMessage = 'Signed in, but could not load your athlete profile. Please check your connection and try again.';
       });
       return;
     }
@@ -182,10 +177,7 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
           content: const Text(
             'Password recovery will be available once backend authentication is integrated.',
-            style: TextStyle(
-              color: AppColors.mutedWhite,
-              height: 1.45,
-            ),
+            style: TextStyle(color: AppColors.mutedWhite, height: 1.45),
           ),
           actions: [
             TextButton(
@@ -256,17 +248,15 @@ class _LoginScreenState extends State<LoginScreen> {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              AppColors.darkNavy,
-              AppColors.navySurface,
-            ],
+            colors: [AppColors.darkNavy, AppColors.navySurface],
           ),
         ),
         child: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final horizontalPadding =
-                  constraints.maxWidth > 600 ? 32.0 : 24.0;
+              final horizontalPadding = constraints.maxWidth > 600
+                  ? 32.0
+                  : 24.0;
               final isCompactHeight = constraints.maxHeight < 640;
 
               return SingleChildScrollView(
@@ -316,10 +306,7 @@ class _LoginScreenState extends State<LoginScreen> {
             gradient: const LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [
-                AppColors.electricBlueBright,
-                AppColors.electricBlue,
-              ],
+              colors: [AppColors.electricBlueBright, AppColors.electricBlue],
             ),
             borderRadius: BorderRadius.circular(20),
             boxShadow: [
@@ -395,10 +382,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 4),
             const Text(
               'Sign in to continue your training',
-              style: TextStyle(
-                color: AppColors.mutedWhite,
-                fontSize: 14,
-              ),
+              style: TextStyle(color: AppColors.mutedWhite, fontSize: 14),
             ),
             const SizedBox(height: 22),
             TextFormField(
@@ -479,10 +463,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 child: const Text(
                   'Forgot Password?',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                 ),
               ),
             ),
@@ -527,8 +508,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 onPressed: _isLoading ? null : _handleLogin,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.electricBlue,
-                  disabledBackgroundColor:
-                      AppColors.electricBlue.withValues(alpha: 0.5),
+                  disabledBackgroundColor: AppColors.electricBlue.withValues(
+                    alpha: 0.5,
+                  ),
                   foregroundColor: AppColors.white,
                   disabledForegroundColor: AppColors.white,
                   elevation: 0,
@@ -581,10 +563,7 @@ class _LoginScreenState extends State<LoginScreen> {
       children: [
         const Text(
           "Don't have an account? ",
-          style: TextStyle(
-            color: AppColors.mutedWhite,
-            fontSize: 14,
-          ),
+          style: TextStyle(color: AppColors.mutedWhite, fontSize: 14),
         ),
         TextButton(
           onPressed: _isLoading ? null : _openRegisterScreen,
@@ -596,10 +575,7 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
           child: const Text(
             'Register',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-            ),
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
           ),
         ),
       ],

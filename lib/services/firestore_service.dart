@@ -9,7 +9,7 @@ import '../models/athlete_registration.dart';
 /// training plans, and performance records.
 class FirestoreService {
   FirestoreService({FirebaseFirestore? firestore})
-      : _firestoreOverride = firestore;
+    : _firestoreOverride = firestore;
 
   final FirebaseFirestore? _firestoreOverride;
 
@@ -62,10 +62,9 @@ class FirestoreService {
     final trimmedName = fullName.trim();
     final trimmedEmail = email.trim();
     final trimmedGender = gender?.trim();
-    final normalizedGender =
-        (trimmedGender != null && trimmedGender.isNotEmpty)
-            ? trimmedGender
-            : null;
+    final normalizedGender = (trimmedGender != null && trimmedGender.isNotEmpty)
+        ? trimmedGender
+        : null;
     final normalizedDob = DateTime(
       dateOfBirth.year,
       dateOfBirth.month,
@@ -84,7 +83,8 @@ class FirestoreService {
         throw FirebaseException(
           plugin: 'cloud_firestore',
           code: 'already-exists',
-          message: 'Conflicting athlete profile already exists for this account.',
+          message:
+              'Conflicting athlete profile already exists for this account.',
         );
       }
 
@@ -104,8 +104,8 @@ class FirestoreService {
             : trimmedUid,
         fullName:
             (existingData['fullName'] as String?)?.trim().isNotEmpty == true
-                ? (existingData['fullName'] as String).trim()
-                : trimmedName,
+            ? (existingData['fullName'] as String).trim()
+            : trimmedName,
         email: (existingData['email'] as String?)?.trim().isNotEmpty == true
             ? (existingData['email'] as String).trim()
             : trimmedEmail,
@@ -150,7 +150,9 @@ class FirestoreService {
 
   /// Saves partial onboarding answers so incomplete profiles can resume later.
   Future<void> savePartialOnboardingProgress(AthleteOnboardingData data) {
-    return _athletes.doc(data.uid).set(
+    return _athletes
+        .doc(data.uid)
+        .set(
           data.toFirestorePayload(
             status: 'in_progress',
             includeCreatedAt: !data.hasProfileCreatedAt,
@@ -161,7 +163,9 @@ class FirestoreService {
 
   /// Saves the completed athlete onboarding profile in `athletes/<uid>`.
   Future<void> saveCompleteOnboardingProfile(AthleteOnboardingData data) {
-    return _athletes.doc(data.uid).set(
+    return _athletes
+        .doc(data.uid)
+        .set(
           data.toFirestorePayload(
             status: 'completed',
             includeCreatedAt: !data.hasProfileCreatedAt,
@@ -181,13 +185,10 @@ class FirestoreService {
     required String userId,
     required Map<String, dynamic> profileData,
   }) {
-    return _athletes.doc(userId).set(
-      {
-        ...profileData,
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    return _athletes.doc(userId).set({
+      ...profileData,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   /// Fetches the athlete profile document for [userId].
@@ -202,19 +203,20 @@ class FirestoreService {
     required String userId,
     required Map<String, dynamic> assessmentData,
   }) {
-    return _athleteSubcollection(userId, fitnessAssessmentsCollection).add({
-      ...assessmentData,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+    return _athleteSubcollection(
+      userId,
+      fitnessAssessmentsCollection,
+    ).add({...assessmentData, 'createdAt': FieldValue.serverTimestamp()});
   }
 
   /// Streams fitness assessments for [userId], newest first.
   Stream<QuerySnapshot<Map<String, dynamic>>> watchFitnessAssessments(
     String userId,
   ) {
-    return _athleteSubcollection(userId, fitnessAssessmentsCollection)
-        .orderBy('createdAt', descending: true)
-        .snapshots();
+    return _athleteSubcollection(
+      userId,
+      fitnessAssessmentsCollection,
+    ).orderBy('createdAt', descending: true).snapshots();
   }
 
   /// Adds a training plan entry for [userId].
@@ -222,19 +224,20 @@ class FirestoreService {
     required String userId,
     required Map<String, dynamic> planData,
   }) {
-    return _athleteSubcollection(userId, trainingPlansCollection).add({
-      ...planData,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+    return _athleteSubcollection(
+      userId,
+      trainingPlansCollection,
+    ).add({...planData, 'createdAt': FieldValue.serverTimestamp()});
   }
 
   /// Streams training plans for [userId], newest first.
   Stream<QuerySnapshot<Map<String, dynamic>>> watchTrainingPlans(
     String userId,
   ) {
-    return _athleteSubcollection(userId, trainingPlansCollection)
-        .orderBy('createdAt', descending: true)
-        .snapshots();
+    return _athleteSubcollection(
+      userId,
+      trainingPlansCollection,
+    ).orderBy('createdAt', descending: true).snapshots();
   }
 
   /// Adds a performance record entry for [userId].
@@ -242,18 +245,53 @@ class FirestoreService {
     required String userId,
     required Map<String, dynamic> recordData,
   }) {
-    return _athleteSubcollection(userId, performanceRecordsCollection).add({
-      ...recordData,
-      'recordedAt': FieldValue.serverTimestamp(),
-    });
+    return _athleteSubcollection(
+      userId,
+      performanceRecordsCollection,
+    ).add({...recordData, 'recordedAt': FieldValue.serverTimestamp()});
   }
 
   /// Streams performance records for [userId], newest first.
   Stream<QuerySnapshot<Map<String, dynamic>>> watchPerformanceRecords(
     String userId,
   ) {
-    return _athleteSubcollection(userId, performanceRecordsCollection)
-        .orderBy('recordedAt', descending: true)
-        .snapshots();
+    return _athleteSubcollection(
+      userId,
+      performanceRecordsCollection,
+    ).orderBy('recordedAt', descending: true).snapshots();
+  }
+
+  /// Updates personal athlete profile information for [uid].
+  ///
+  /// Merges the provided fields with the existing document, verifying the
+  /// document's existence and ownership.
+  Future<void> updatePersonalAthleteProfile({
+    required String uid,
+    required String fullName,
+    required int age,
+    required String gender,
+    required String phoneNumber,
+  }) async {
+    final trimmedUid = uid.trim();
+    final docRef = _athletes.doc(trimmedUid);
+
+    await docRef.set({
+      'uid': trimmedUid,
+      'fullName': fullName.trim(),
+      'age': age,
+      'gender': gender,
+      'phoneNumber': phoneNumber.trim(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+
+    final verified = await docRef.get();
+    final data = verified.data();
+    if (!verified.exists || data == null || data['uid'] != trimmedUid) {
+      throw FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'data-loss',
+        message: 'Personal profile update could not be verified in Firestore.',
+      );
+    }
   }
 }

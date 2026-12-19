@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 // Models for Athlete Profile Modules, Completion Tracking, and Dashboard.
 
 class ProfileCompletionSummary {
@@ -90,29 +92,30 @@ class AnthropometricProfile {
   }
 
   Map<String, dynamic> toJson() => {
-        'athlete_name': athleteName,
-        'age': age,
-        'gender': gender,
-        'height_cm': heightCm,
-        'weight_kg': weightKg,
-        'sitting_height_cm': sittingHeightCm,
-        'arm_span_cm': armSpanCm,
-        'arm_length_cm': armLengthCm,
-        'leg_length_cm': legLengthCm,
-        'chest_circumference_cm': chestCircumferenceCm,
-        'waist_circumference_cm': waistCircumferenceCm,
-        'hip_circumference_cm': hipCircumferenceCm,
-        'thigh_circumference_cm': thighCircumferenceCm,
-        'calf_circumference_cm': calfCircumferenceCm,
-        'biceps_circumference_cm': bicepsCircumferenceCm,
-        'forearm_circumference_cm': forearmCircumferenceCm,
-        'is_draft': isDraft,
-      };
+    'athlete_name': athleteName,
+    'age': age,
+    'gender': gender,
+    'height_cm': heightCm,
+    'weight_kg': weightKg,
+    'sitting_height_cm': sittingHeightCm,
+    'arm_span_cm': armSpanCm,
+    'arm_length_cm': armLengthCm,
+    'leg_length_cm': legLengthCm,
+    'chest_circumference_cm': chestCircumferenceCm,
+    'waist_circumference_cm': waistCircumferenceCm,
+    'hip_circumference_cm': hipCircumferenceCm,
+    'thigh_circumference_cm': thighCircumferenceCm,
+    'calf_circumference_cm': calfCircumferenceCm,
+    'biceps_circumference_cm': bicepsCircumferenceCm,
+    'forearm_circumference_cm': forearmCircumferenceCm,
+    'is_draft': isDraft,
+  };
 
   factory AnthropometricProfile.fromJson(Map<String, dynamic> json) {
     final height = (json['height_cm'] as num?)?.toDouble() ?? 0;
     final weight = (json['weight_kg'] as num?)?.toDouble() ?? 0;
-    final bmi = (json['bmi'] as num?)?.toDouble() ?? calculateBmi(weight, height);
+    final bmi =
+        (json['bmi'] as num?)?.toDouble() ?? calculateBmi(weight, height);
     return AnthropometricProfile(
       id: (json['id'] as String?) ?? '',
       uid: (json['uid'] as String?) ?? '',
@@ -126,16 +129,24 @@ class AnthropometricProfile {
       armSpanCm: (json['arm_span_cm'] as num?)?.toDouble() ?? 0,
       armLengthCm: (json['arm_length_cm'] as num?)?.toDouble() ?? 0,
       legLengthCm: (json['leg_length_cm'] as num?)?.toDouble() ?? 0,
-      chestCircumferenceCm: (json['chest_circumference_cm'] as num?)?.toDouble(),
-      waistCircumferenceCm: (json['waist_circumference_cm'] as num?)?.toDouble(),
+      chestCircumferenceCm: (json['chest_circumference_cm'] as num?)
+          ?.toDouble(),
+      waistCircumferenceCm: (json['waist_circumference_cm'] as num?)
+          ?.toDouble(),
       hipCircumferenceCm: (json['hip_circumference_cm'] as num?)?.toDouble(),
-      thighCircumferenceCm: (json['thigh_circumference_cm'] as num?)?.toDouble(),
+      thighCircumferenceCm: (json['thigh_circumference_cm'] as num?)
+          ?.toDouble(),
       calfCircumferenceCm: (json['calf_circumference_cm'] as num?)?.toDouble(),
-      bicepsCircumferenceCm: (json['biceps_circumference_cm'] as num?)?.toDouble(),
-      forearmCircumferenceCm:
-          (json['forearm_circumference_cm'] as num?)?.toDouble(),
+      bicepsCircumferenceCm: (json['biceps_circumference_cm'] as num?)
+          ?.toDouble(),
+      forearmCircumferenceCm: (json['forearm_circumference_cm'] as num?)
+          ?.toDouble(),
       isDraft: json['is_draft'] == true,
-      updatedAt: json['updated_at'] is String
+      updatedAt: json['updated_at'] is Timestamp
+          ? (json['updated_at'] as Timestamp).toDate()
+          : json['updated_at'] is DateTime
+          ? json['updated_at'] as DateTime
+          : json['updated_at'] is String
           ? DateTime.tryParse(json['updated_at'] as String)
           : null,
     );
@@ -164,12 +175,12 @@ class FitnessAssessmentRecord {
   final DateTime? assessedAt;
 
   Map<String, dynamic> toJson() => {
-        'category': category,
-        'test_name': testName,
-        'result_value': resultValue,
-        'unit': unit,
-        if (notes != null && notes!.trim().isNotEmpty) 'notes': notes!.trim(),
-      };
+    'category': category,
+    'test_name': testName,
+    'result_value': resultValue,
+    'unit': unit,
+    if (notes != null && notes!.trim().isNotEmpty) 'notes': notes!.trim(),
+  };
 
   factory FitnessAssessmentRecord.fromJson(Map<String, dynamic> json) {
     return FitnessAssessmentRecord(
@@ -205,21 +216,20 @@ class CompetitionRecord {
   final String? rank;
 
   Map<String, dynamic> toJson() => {
-        'competition_name': competitionName,
-        'event_name': eventName,
-        'competition_date': competitionDate.toIso8601String().split('T').first,
-        'achieved_result': achievedResult,
-        'unit': unit,
-        if (rank != null && rank!.trim().isNotEmpty) 'rank': rank!.trim(),
-      };
+    'competition_name': competitionName,
+    'event_name': eventName,
+    'competition_date': competitionDate.toIso8601String().split('T').first,
+    'achieved_result': achievedResult,
+    'unit': unit,
+    if (rank != null && rank!.trim().isNotEmpty) 'rank': rank!.trim(),
+  };
 
   factory CompetitionRecord.fromJson(Map<String, dynamic> json) {
     return CompetitionRecord(
       competitionName: (json['competition_name'] as String?) ?? '',
       eventName: (json['event_name'] as String?) ?? '',
-      competitionDate: DateTime.tryParse(
-            (json['competition_date'] as String?) ?? '',
-          ) ??
+      competitionDate:
+          DateTime.tryParse((json['competition_date'] as String?) ?? '') ??
           DateTime.now(),
       achievedResult: (json['achieved_result'] as num?)?.toDouble() ?? 0,
       unit: (json['unit'] as String?) ?? 's',
@@ -254,15 +264,15 @@ class EventPerformanceProfile {
   final List<CompetitionRecord> competitions;
 
   Map<String, dynamic> toJson() => {
-        'primary_event': primaryEvent,
-        'secondary_events': secondaryEvents,
-        'personal_best': personalBest,
-        'latest_performance': latestPerformance,
-        'target_performance': targetPerformance,
-        'unit': unit,
-        'training_experience': trainingExperience,
-        'competitions': competitions.map((c) => c.toJson()).toList(),
-      };
+    'primary_event': primaryEvent,
+    'secondary_events': secondaryEvents,
+    'personal_best': personalBest,
+    'latest_performance': latestPerformance,
+    'target_performance': targetPerformance,
+    'unit': unit,
+    'training_experience': trainingExperience,
+    'competitions': competitions.map((c) => c.toJson()).toList(),
+  };
 
   factory EventPerformanceProfile.fromJson(Map<String, dynamic> json) {
     final rawSec = json['secondary_events'];
@@ -272,9 +282,9 @@ class EventPerformanceProfile {
     final rawComps = json['competitions'];
     final comps = rawComps is Iterable
         ? rawComps
-            .whereType<Map<String, dynamic>>()
-            .map(CompetitionRecord.fromJson)
-            .toList()
+              .whereType<Map<String, dynamic>>()
+              .map(CompetitionRecord.fromJson)
+              .toList()
         : <CompetitionRecord>[];
     return EventPerformanceProfile(
       id: (json['id'] as String?) ?? '',

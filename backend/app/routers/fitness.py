@@ -13,6 +13,17 @@ router = APIRouter(prefix="/api/fitness-assessment", tags=["Fitness Assessment"]
 COLLECTION = "fitness_assessments"
 
 
+def _fitness_collection(db, uid: str):
+    return db.collection("athletes").document(uid).collection(COLLECTION)
+
+
+def _category_document_id(category: str) -> str:
+    import re
+
+    record_id = re.sub(r"[^a-z0-9]+", "_", category.strip().lower())
+    return record_id.strip("_")
+
+
 def _serialize_doc(doc_id: str, data: dict) -> dict:
     return {
         "id": doc_id,
@@ -42,8 +53,10 @@ def create_fitness_assessment(
         "assessed_at": firestore.SERVER_TIMESTAMP,
         "updated_at": firestore.SERVER_TIMESTAMP,
     }
-    doc_ref = db.collection(COLLECTION).document()
-    doc_ref.set(doc_data)
+    doc_ref = _fitness_collection(db, current_user.uid).document(
+        _category_document_id(payload.category)
+    )
+    doc_ref.set({**doc_data, "status": "completed", "is_draft": False}, merge=True)
     return {
         "success": True,
         "message": "Fitness assessment saved",
@@ -56,11 +69,13 @@ def get_fitness_assessments(
     current_user: AuthenticatedUser = Depends(get_current_firebase_user),
     db=Depends(get_db),
 ):
-    docs = (
-        db.collection(COLLECTION)
-        .where("uid", "==", current_user.uid)
-        .stream()
-    )
+    docs = list(_fitness_collection(db, current_user.uid).stream())
+    if not docs:
+        docs = list(
+            db.collection(COLLECTION)
+            .where("uid", "==", current_user.uid)
+            .stream()
+        )
     records = [_serialize_doc(d.id, d.to_dict() or {}) for d in docs]
     return {"success": True, "data": records}
 
@@ -70,11 +85,7 @@ def get_fitness_assessment_history(
     current_user: AuthenticatedUser = Depends(get_current_firebase_user),
     db=Depends(get_db),
 ):
-    docs = (
-        db.collection(COLLECTION)
-        .where("uid", "==", current_user.uid)
-        .stream()
-    )
+    docs = _fitness_collection(db, current_user.uid).stream()
     records = [_serialize_doc(d.id, d.to_dict() or {}) for d in docs]
     return {"success": True, "data": records}
 
@@ -86,7 +97,7 @@ def update_fitness_assessment(
     current_user: AuthenticatedUser = Depends(get_current_firebase_user),
     db=Depends(get_db),
 ):
-    doc_ref = db.collection(COLLECTION).document(assessment_id)
+    doc_ref = _fitness_collection(db, current_user.uid).document(assessment_id)
     snapshot = doc_ref.get()
     if not snapshot.exists:
         raise HTTPException(
@@ -115,7 +126,7 @@ def delete_fitness_assessment(
     current_user: AuthenticatedUser = Depends(get_current_firebase_user),
     db=Depends(get_db),
 ):
-    doc_ref = db.collection(COLLECTION).document(assessment_id)
+    doc_ref = _fitness_collection(db, current_user.uid).document(assessment_id)
     snapshot = doc_ref.get()
     if not snapshot.exists:
         raise HTTPException(

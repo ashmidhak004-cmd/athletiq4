@@ -17,27 +17,24 @@ class _FitnessIntroScreenState extends State<FitnessIntroScreen> {
   final _service = FitnessService();
   List<FitnessAssessmentRecord> _records = const [];
   bool _isLoading = true;
+  String? _loadError;
 
   static const Map<String, List<Map<String, String>>> _categoryTests = {
     'Strength': [
       {'name': 'Push-up Test', 'unit': 'reps'},
-      {'name': 'Plank Test', 'unit': 'seconds'},
       {'name': 'Squat Test', 'unit': 'reps'},
     ],
-    'Speed': [
-      {'name': '30 Metre Sprint', 'unit': 'seconds'},
-      {'name': '50 Metre Sprint', 'unit': 'seconds'},
+    'Power': [
+      {'name': 'Standing Broad Jump', 'unit': 'cm'},
+      {'name': 'Medicine Ball Throw', 'unit': 'm'},
     ],
-    'Endurance': [
-      {'name': '12-Minute Run Test', 'unit': 'metres'},
+    'Balance': [
+      {'name': 'Stork Balance Test', 'unit': 'seconds'},
+      {'name': 'Y-Balance Test', 'unit': 'cm'},
     ],
-    'Flexibility': [
-      {'name': 'Sit and Reach Test', 'unit': 'cm'},
-      {'name': 'Shoulder Flexibility Test', 'unit': 'cm'},
-    ],
-    'Coordination & Agility': [
-      {'name': 'T-Test', 'unit': 'seconds'},
-      {'name': 'Coordination Test', 'unit': 'score'},
+    'Reaction Time': [
+      {'name': 'Ruler Drop Test', 'unit': 'seconds'},
+      {'name': 'Reaction Light Test', 'unit': 'seconds'},
     ],
   };
 
@@ -57,8 +54,13 @@ class _FitnessIntroScreenState extends State<FitnessIntroScreen> {
           _isLoading = false;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _loadError = 'Unable to load fitness assessments: $error';
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -108,7 +110,9 @@ class _FitnessIntroScreenState extends State<FitnessIntroScreen> {
                       style: const TextStyle(color: AppColors.white),
                       decoration: InputDecoration(
                         labelText: 'Select Test',
-                        labelStyle: const TextStyle(color: AppColors.mutedWhite),
+                        labelStyle: const TextStyle(
+                          color: AppColors.mutedWhite,
+                        ),
                         filled: true,
                         fillColor: AppColors.inputFill,
                         border: OutlineInputBorder(
@@ -125,8 +129,7 @@ class _FitnessIntroScreenState extends State<FitnessIntroScreen> {
                           .toList(),
                       onChanged: (val) {
                         if (val == null) return;
-                        final match =
-                            tests.firstWhere((t) => t['name'] == val);
+                        final match = tests.firstWhere((t) => t['name'] == val);
                         setModalState(() {
                           selectedTest = val;
                           selectedUnit = match['unit']!;
@@ -136,12 +139,15 @@ class _FitnessIntroScreenState extends State<FitnessIntroScreen> {
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: resultCtrl,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
                       style: const TextStyle(color: AppColors.white),
                       decoration: InputDecoration(
                         labelText: 'Result ($selectedUnit)',
-                        labelStyle: const TextStyle(color: AppColors.mutedWhite),
+                        labelStyle: const TextStyle(
+                          color: AppColors.mutedWhite,
+                        ),
                         filled: true,
                         fillColor: AppColors.inputFill,
                         border: OutlineInputBorder(
@@ -162,7 +168,9 @@ class _FitnessIntroScreenState extends State<FitnessIntroScreen> {
                       style: const TextStyle(color: AppColors.white),
                       decoration: InputDecoration(
                         labelText: 'Notes (Optional)',
-                        labelStyle: const TextStyle(color: AppColors.mutedWhite),
+                        labelStyle: const TextStyle(
+                          color: AppColors.mutedWhite,
+                        ),
                         filled: true,
                         fillColor: AppColors.inputFill,
                         border: OutlineInputBorder(
@@ -173,7 +181,9 @@ class _FitnessIntroScreenState extends State<FitnessIntroScreen> {
                     const SizedBox(height: 16),
                     ElevatedButton(
                       onPressed: () async {
-                        if (!(formKey.currentState?.validate() ?? false)) return;
+                        if (!(formKey.currentState?.validate() ?? false)) {
+                          return;
+                        }
                         await _service.saveAssessment(
                           FitnessAssessmentRecord(
                             uid: widget.uid,
@@ -229,12 +239,60 @@ class _FitnessIntroScreenState extends State<FitnessIntroScreen> {
         ),
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
+            : _loadError != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Error loading fitness data',
+                        style: const TextStyle(
+                          color: AppColors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _loadError!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: AppColors.mutedWhite,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      ElevatedButton(
+                        onPressed: () {
+                          setState(() {
+                            _isLoading = true;
+                            _loadError = null;
+                          });
+                          _load();
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.electricBlue,
+                          foregroundColor: AppColors.white,
+                          minimumSize: const Size.fromHeight(48),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text('Retry Loading'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
             : ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
                   ..._categoryTests.keys.map((cat) {
-                    final catRecords =
-                        _records.where((r) => r.category == cat).toList();
+                    final catRecords = _records
+                        .where((r) => r.category == cat)
+                        .toList();
                     return Container(
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.all(16),
@@ -282,9 +340,7 @@ class _FitnessIntroScreenState extends State<FitnessIntroScreen> {
                                 borderRadius: BorderRadius.circular(10),
                               ),
                             ),
-                            child: Text(
-                              catRecords.isEmpty ? 'Start' : 'Add',
-                            ),
+                            child: Text(catRecords.isEmpty ? 'Start' : 'Add'),
                           ),
                         ],
                       ),
