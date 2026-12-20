@@ -3,7 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/athlete_profile_models.dart';
 import '../../services/fitness_service.dart';
 import '../../theme/app_colors.dart';
+import 'fitness_history_screen.dart';
+import 'fitness_instructions_screen.dart';
+import 'fitness_knowledge_data.dart';
 
+/// Fitness Assessment Test Selection Screen listing all 6 components.
 class FitnessIntroScreen extends StatefulWidget {
   const FitnessIntroScreen({super.key, required this.uid});
 
@@ -14,29 +18,10 @@ class FitnessIntroScreen extends StatefulWidget {
 }
 
 class _FitnessIntroScreenState extends State<FitnessIntroScreen> {
-  final _service = FitnessService();
+  final FitnessService _service = FitnessService();
   List<FitnessAssessmentRecord> _records = const [];
   bool _isLoading = true;
-  String? _loadError;
-
-  static const Map<String, List<Map<String, String>>> _categoryTests = {
-    'Strength': [
-      {'name': 'Push-up Test', 'unit': 'reps'},
-      {'name': 'Squat Test', 'unit': 'reps'},
-    ],
-    'Power': [
-      {'name': 'Standing Broad Jump', 'unit': 'cm'},
-      {'name': 'Medicine Ball Throw', 'unit': 'm'},
-    ],
-    'Balance': [
-      {'name': 'Stork Balance Test', 'unit': 'seconds'},
-      {'name': 'Y-Balance Test', 'unit': 'cm'},
-    ],
-    'Reaction Time': [
-      {'name': 'Ruler Drop Test', 'unit': 'seconds'},
-      {'name': 'Reaction Light Test', 'unit': 'seconds'},
-    ],
-  };
+  String? _loadNotice;
 
   @override
   void initState() {
@@ -45,7 +30,10 @@ class _FitnessIntroScreenState extends State<FitnessIntroScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loadNotice = null;
+    });
     try {
       final list = await _service.getAssessments(widget.uid);
       if (mounted) {
@@ -55,179 +43,64 @@ class _FitnessIntroScreenState extends State<FitnessIntroScreen> {
         });
       }
     } catch (error) {
+      debugPrint('Unable to load fitness assessments: $error');
       if (mounted) {
         setState(() {
-          _loadError = 'Unable to load fitness assessments: $error';
+          _loadNotice =
+              'Could not load previous results right now. You can still start any assessment.';
           _isLoading = false;
         });
       }
     }
   }
 
-  Future<void> _openCategorySheet(String category) async {
-    final tests = _categoryTests[category] ?? const [];
-    String selectedTest = tests.first['name']!;
-    String selectedUnit = tests.first['unit']!;
-    final resultCtrl = TextEditingController();
-    final notesCtrl = TextEditingController();
-    final formKey = GlobalKey<FormState>();
+  List<FitnessAssessmentRecord> _recordsFor(String category) {
+    return _records.where((r) => r.category == category).toList();
+  }
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.cardNavy,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+  Future<void> _openInstructions(FitnessTestSpec spec) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => FitnessInstructionsScreen(
+          uid: widget.uid,
+          spec: spec,
+        ),
       ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 20,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-              ),
-              child: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      '$category Assessment',
-                      style: const TextStyle(
-                        color: AppColors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    DropdownButtonFormField<String>(
-                      initialValue: selectedTest,
-                      dropdownColor: AppColors.cardNavy,
-                      style: const TextStyle(color: AppColors.white),
-                      decoration: InputDecoration(
-                        labelText: 'Select Test',
-                        labelStyle: const TextStyle(
-                          color: AppColors.mutedWhite,
-                        ),
-                        filled: true,
-                        fillColor: AppColors.inputFill,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      items: tests
-                          .map(
-                            (t) => DropdownMenuItem(
-                              value: t['name'],
-                              child: Text(t['name']!),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (val) {
-                        if (val == null) return;
-                        final match = tests.firstWhere((t) => t['name'] == val);
-                        setModalState(() {
-                          selectedTest = val;
-                          selectedUnit = match['unit']!;
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: resultCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      style: const TextStyle(color: AppColors.white),
-                      decoration: InputDecoration(
-                        labelText: 'Result ($selectedUnit)',
-                        labelStyle: const TextStyle(
-                          color: AppColors.mutedWhite,
-                        ),
-                        filled: true,
-                        fillColor: AppColors.inputFill,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      validator: (v) {
-                        final parsed = double.tryParse(v?.trim() ?? '');
-                        if (parsed == null || parsed < 0) {
-                          return 'Enter a valid numeric result';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: notesCtrl,
-                      style: const TextStyle(color: AppColors.white),
-                      decoration: InputDecoration(
-                        labelText: 'Notes (Optional)',
-                        labelStyle: const TextStyle(
-                          color: AppColors.mutedWhite,
-                        ),
-                        filled: true,
-                        fillColor: AppColors.inputFill,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    ElevatedButton(
-                      onPressed: () async {
-                        if (!(formKey.currentState?.validate() ?? false)) {
-                          return;
-                        }
-                        await _service.saveAssessment(
-                          FitnessAssessmentRecord(
-                            uid: widget.uid,
-                            category: category,
-                            testName: selectedTest,
-                            resultValue: double.parse(resultCtrl.text.trim()),
-                            unit: selectedUnit,
-                            notes: notesCtrl.text.trim().isEmpty
-                                ? null
-                                : notesCtrl.text.trim(),
-                          ),
-                        );
-                        if (ctx.mounted) Navigator.of(ctx).pop();
-                        _load();
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.electricBlue,
-                        foregroundColor: AppColors.white,
-                        minimumSize: const Size.fromHeight(48),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: const Text('Save Assessment'),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
     );
+    _load();
+  }
+
+  Future<void> _openHistory() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => FitnessHistoryScreen(uid: widget.uid),
+      ),
+    );
+    _load();
   }
 
   @override
   Widget build(BuildContext context) {
+    final completedCategories = _records
+        .map((r) => r.category)
+        .where((c) => FitnessKnowledgeData.assessments.any((a) => a.category == c))
+        .toSet()
+        .length;
+
     return Scaffold(
       backgroundColor: AppColors.darkNavy,
       appBar: AppBar(
         backgroundColor: AppColors.darkNavy,
         foregroundColor: AppColors.white,
         elevation: 0,
-        title: const Text('Discover Your Fitness'),
+        title: const Text('Fitness Assessment'),
+        actions: [
+          IconButton(
+            tooltip: 'Assessment History',
+            onPressed: _openHistory,
+            icon: const Icon(Icons.history_rounded),
+          ),
+        ],
       ),
       body: Container(
         decoration: const BoxDecoration(
@@ -238,115 +111,193 @@ class _FitnessIntroScreenState extends State<FitnessIntroScreen> {
           ),
         ),
         child: _isLoading
-            ? const Center(child: CircularProgressIndicator())
-            : _loadError != null
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Error loading fitness data',
-                        style: const TextStyle(
-                          color: AppColors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _loadError!,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: AppColors.mutedWhite,
-                          fontSize: 14,
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      ElevatedButton(
-                        onPressed: () {
-                          setState(() {
-                            _isLoading = true;
-                            _loadError = null;
-                          });
-                          _load();
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.electricBlue,
-                          foregroundColor: AppColors.white,
-                          minimumSize: const Size.fromHeight(48),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: const Text('Retry Loading'),
-                      ),
-                    ],
-                  ),
+            ? const Center(
+                child: CircularProgressIndicator(
+                  color: AppColors.electricBlueBright,
                 ),
               )
-            : ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  ..._categoryTests.keys.map((cat) {
-                    final catRecords = _records
-                        .where((r) => r.category == cat)
-                        .toList();
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.all(16),
+            : RefreshIndicator(
+                onRefresh: _load,
+                color: AppColors.electricBlueBright,
+                child: ListView(
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
                         color: AppColors.cardNavy,
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                          color: AppColors.inputBorder.withValues(alpha: 0.75),
+                          color: AppColors.electricBlue.withValues(alpha: 0.7),
                         ),
                       ),
                       child: Row(
                         children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: AppColors.electricBlue.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: const Icon(
+                              Icons.analytics_outlined,
+                              color: AppColors.electricBlueBright,
+                              size: 26,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  cat,
-                                  style: const TextStyle(
+                                const Text(
+                                  'AI-Guided Field Athletics Testing',
+                                  style: TextStyle(
                                     color: AppColors.white,
-                                    fontSize: 16,
+                                    fontSize: 15.5,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  catRecords.isEmpty
-                                      ? 'Not Started • 0 tests recorded'
-                                      : '${catRecords.length} test(s) • Latest: ${catRecords.last.testName} (${catRecords.last.resultValue} ${catRecords.last.unit})',
+                                  '$completedCategories of 6 components completed',
                                   style: const TextStyle(
-                                    color: AppColors.mutedWhite,
-                                    fontSize: 13,
+                                    color: AppColors.electricBlueBright,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          ElevatedButton(
-                            onPressed: () => _openCategorySheet(cat),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.electricBlue,
-                              foregroundColor: AppColors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            child: Text(catRecords.isEmpty ? 'Start' : 'Add'),
-                          ),
                         ],
                       ),
-                    );
-                  }),
-                ],
+                    ),
+                    if (_loadNotice != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.cardNavy,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.inputBorder),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.info_outline_rounded,
+                              color: AppColors.electricBlueBright,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                _loadNotice!,
+                                style: const TextStyle(
+                                  color: AppColors.mutedWhite,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: _load,
+                              child: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    ...FitnessKnowledgeData.assessments.map((spec) {
+                      final catRecords = _recordsFor(spec.category);
+                      final hasResult = catRecords.isNotEmpty;
+                      final latestText = !hasResult
+                          ? 'Not Started • Tap to view instructions'
+                          : spec.id == 'one_rm'
+                          ? '${catRecords.length}/6 exercise(s) logged'
+                          : 'Latest: ${catRecords.first.resultValue} ${catRecords.first.unit}';
+
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                          color: AppColors.cardNavy,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: hasResult
+                                ? AppColors.electricBlue.withValues(alpha: 0.6)
+                                : AppColors.inputBorder.withValues(alpha: 0.75),
+                          ),
+                        ),
+                        child: InkWell(
+                          onTap: () => _openInstructions(spec),
+                          borderRadius: BorderRadius.circular(18),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 48,
+                                  height: 48,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.inputFill,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: AppColors.inputBorder,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    spec.icon,
+                                    color: AppColors.electricBlueBright,
+                                    size: 26,
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        spec.category.toUpperCase(),
+                                        style: const TextStyle(
+                                          color: AppColors.electricBlueBright,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.8,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        spec.name,
+                                        style: const TextStyle(
+                                          color: AppColors.white,
+                                          fontSize: 15.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        latestText,
+                                        style: const TextStyle(
+                                          color: AppColors.mutedWhite,
+                                          fontSize: 12.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: AppColors.mutedWhite,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
               ),
       ),
     );

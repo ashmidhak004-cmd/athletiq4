@@ -162,6 +162,11 @@ class FitnessAssessmentRecord {
     required this.resultValue,
     required this.unit,
     this.notes,
+    this.exerciseId,
+    this.calibrationUsed,
+    this.secondaryMetrics,
+    this.feedback,
+    this.assessmentSource,
     this.assessedAt,
   });
 
@@ -172,6 +177,11 @@ class FitnessAssessmentRecord {
   final double resultValue;
   final String unit;
   final String? notes;
+  final String? exerciseId;
+  final bool? calibrationUsed;
+  final Map<String, dynamic>? secondaryMetrics;
+  final List<String>? feedback;
+  final String? assessmentSource;
   final DateTime? assessedAt;
 
   Map<String, dynamic> toJson() => {
@@ -180,9 +190,36 @@ class FitnessAssessmentRecord {
     'result_value': resultValue,
     'unit': unit,
     if (notes != null && notes!.trim().isNotEmpty) 'notes': notes!.trim(),
+    if (exerciseId != null && exerciseId!.trim().isNotEmpty)
+      'exercise_id': exerciseId!.trim(),
+    if (calibrationUsed != null) 'calibration_used': calibrationUsed,
+    if (secondaryMetrics != null) 'secondary_metrics': secondaryMetrics,
+    if (feedback != null) 'feedback': feedback,
+    if (assessmentSource != null && assessmentSource!.trim().isNotEmpty)
+      'assessment_source': assessmentSource!.trim(),
   };
 
   factory FitnessAssessmentRecord.fromJson(Map<String, dynamic> json) {
+    final rawAssessed = json['assessed_at'];
+    DateTime? parsedAssessed;
+    if (rawAssessed is Timestamp) {
+      parsedAssessed = rawAssessed.toDate();
+    } else if (rawAssessed is DateTime) {
+      parsedAssessed = rawAssessed;
+    } else if (rawAssessed is String) {
+      parsedAssessed = DateTime.tryParse(rawAssessed);
+    }
+
+    final rawFeedback = json['feedback'];
+    final parsedFeedback = rawFeedback is Iterable
+        ? rawFeedback.map((e) => e.toString()).toList()
+        : null;
+
+    final rawMetrics = json['secondary_metrics'];
+    final parsedMetrics = rawMetrics is Map
+        ? Map<String, dynamic>.from(rawMetrics)
+        : null;
+
     return FitnessAssessmentRecord(
       id: (json['id'] as String?) ?? '',
       uid: (json['uid'] as String?) ?? '',
@@ -191,9 +228,12 @@ class FitnessAssessmentRecord {
       resultValue: (json['result_value'] as num?)?.toDouble() ?? 0,
       unit: (json['unit'] as String?) ?? '',
       notes: json['notes'] as String?,
-      assessedAt: json['assessed_at'] is String
-          ? DateTime.tryParse(json['assessed_at'] as String)
-          : null,
+      exerciseId: json['exercise_id'] as String?,
+      calibrationUsed: json['calibration_used'] as bool?,
+      secondaryMetrics: parsedMetrics,
+      feedback: parsedFeedback,
+      assessmentSource: json['assessment_source'] as String?,
+      assessedAt: parsedAssessed,
     );
   }
 }
@@ -232,7 +272,7 @@ class CompetitionRecord {
           DateTime.tryParse((json['competition_date'] as String?) ?? '') ??
           DateTime.now(),
       achievedResult: (json['achieved_result'] as num?)?.toDouble() ?? 0,
-      unit: (json['unit'] as String?) ?? 's',
+      unit: (json['unit'] as String?) ?? 'm',
       rank: json['rank'] as String?,
     );
   }
@@ -247,7 +287,7 @@ class EventPerformanceProfile {
     this.personalBest,
     this.latestPerformance,
     this.targetPerformance,
-    this.unit = 's',
+    this.unit = 'm',
     this.trainingExperience,
     this.competitions = const [],
   });
@@ -294,7 +334,7 @@ class EventPerformanceProfile {
       personalBest: (json['personal_best'] as num?)?.toDouble(),
       latestPerformance: (json['latest_performance'] as num?)?.toDouble(),
       targetPerformance: (json['target_performance'] as num?)?.toDouble(),
-      unit: (json['unit'] as String?) ?? 's',
+      unit: (json['unit'] as String?) ?? 'm',
       trainingExperience: json['training_experience'] as String?,
       competitions: comps,
     );

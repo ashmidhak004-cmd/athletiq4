@@ -1,116 +1,606 @@
 rules_version = '2';
 
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// All private athlete data is strictly isolated under:
+//   athletes/{userId}/
+//
+// Root Document: athletes/{userId}
+//   - uid: string (required, immutable, equals userId)
+//   - onboardingStatus: string (optional, 'not_started' | 'in_progress' | 'completed')
+//   - createdAt: timestamp (optional, immutable once set)
+//   - updatedAt: timestamp (optional)
+//   - Legacy profile fields (optional, preserved for existing users):
+//       fullName, email, dateOfBirth, gender, age, phoneNumber,
+//       weightKg, heightCm, athleticGoals, mainGoal,
+//       profileCreatedAt (immutable once set), profileUpdatedAt
+//
+// Subcollection: athletes/{userId}/athlete_profile/{profileDocId} (doc ID: 'current')
+//   - uid: string (required, immutable, equals userId)
+//   - fullName: string (optional, 1..120 chars)
+//   - email: string (optional, valid email format, <= 254 chars)
+//   - dateOfBirth: timestamp or null (optional)
+//   - gender: string or null (optional, <= 40 chars)
+//   - age: number or null (optional, 1..120)
+//   - phoneNumber: string or null (optional, <= 30 chars)
+//   - weightKg: number (optional, 20..300)
+//   - heightCm: number (optional, 50..280)
+//   - athleticGoals: list (optional, <= 20 items)
+//   - mainGoal: string (optional, <= 500 chars)
+//   - onboardingStatus: string (optional, 'not_started' | 'in_progress' | 'completed')
+//   - createdAt: timestamp (optional, immutable once set)
+//   - updatedAt: timestamp (optional)
+//   - profileCreatedAt: timestamp (optional, immutable once set)
+//   - profileUpdatedAt: timestamp (optional)
+//
+// Subcollection: athletes/{userId}/anthropometric_profiles/{profileId} (doc ID: 'current')
+//   - uid: string (required, immutable, equals userId)
+//   - athlete_name: string (optional, <= 120 chars)
+//   - age: number (optional, 0..120)
+//   - gender: string (optional, <= 40 chars)
+//   - height_cm, weight_kg, sitting_height_cm, arm_span_cm, arm_length_cm, leg_length_cm: number (0..500)
+//   - bmi: number (optional, 0..100)
+//   - chest_circumference_cm, waist_circumference_cm, hip_circumference_cm,
+//     thigh_circumference_cm, calf_circumference_cm, biceps_circumference_cm,
+//     forearm_circumference_cm: number or null (optional, 0..300)
+//   - status: string (optional, 'draft' | 'in_progress' | 'completed')
+//   - is_draft: bool (optional)
+//   - created_at: timestamp (optional, immutable once set)
+//   - updated_at: timestamp (optional)
+//
+// Subcollection: athletes/{userId}/anthropometric_history/{historyId}
+//   - Same schema as anthropometric_profiles; status must be 'completed'. Immutable after creation.
+//
+// Subcollection: athletes/{userId}/fitness_assessments/{assessmentId}
+//   - uid: string (required, immutable, equals userId)
+//   - category: string (required, 1..60 chars)
+//   - test_name: string (optional, <= 120 chars)
+//   - result_value: number (optional, -10000..100000)
+//   - unit: string (optional, <= 30 chars)
+//   - notes: string or null (optional, <= 1000 chars)
+//   - status: string (optional, 'draft' | 'in_progress' | 'completed')
+//   - is_draft: bool (optional)
+//   - assessed_at: timestamp (optional)
+//   - createdAt: timestamp (optional, immutable once set)
+//   - updated_at: timestamp (optional)
+//
+// Subcollection: athletes/{userId}/event_performance/{profileId} (doc ID: 'current')
+//   - uid: string (required, immutable, equals userId)
+//   - primary_event: string (required, 1..100 chars)
+//   - secondary_events: list (optional, <= 10 items)
+//   - personal_best, latest_performance, target_performance: number or null (optional, 0..100000)
+//   - unit: string (optional, <= 20 chars)
+//   - training_experience: string or null (optional, <= 120 chars)
+//   - competitions: list (optional, <= 50 items)
+//   - status: string (optional, 'draft' | 'in_progress' | 'completed')
+//   - is_draft: bool (optional)
+//   - created_at: timestamp (optional, immutable once set)
+//   - updated_at: timestamp (optional)
+//
+// Subcollection: athletes/{userId}/training_plans/{planId}
+//   - uid: string (required, immutable, equals userId)
+//   - title, description, phase, status, notes, durationWeeks, sessions, createdAt, updatedAt
+//
+// Subcollection: athletes/{userId}/injury_recovery/{recordId}
+//   - uid: string (required, immutable, equals userId)
+//   - injuryType, bodyPart, severity, status, notes, injuryDate, expectedReturnDate, createdAt, updatedAt
+//
+// Legacy collections (read-only for owner to preserve existing data; no new writes):
+//   - athletes/{userId}/event_profiles/{profileId}
+//   - /users/{userId}
+//   - /anthropometric_profiles/{profileId}
+//   - /fitness_assessments/{assessmentId}
+//   - /event_performance/{performanceId}
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isSignedIn() {
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
       return request.auth != null;
     }
 
     function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+      return isAuthenticated() && request.auth.uid == userId;
     }
 
-    match /users/{userId} {
-      allow read: if isOwner(userId);
-      allow create: if isOwner(userId)
-        && request.resource.data.uid == userId
-        && request.resource.data.email is string
-        && request.resource.data.full_name is string
-        && request.resource.data.full_name.size() > 0;
-      allow update: if isOwner(userId)
-        && request.resource.data.uid == resource.data.uid;
-      allow delete: if false;
+    function uidNotModified() {
+      return request.resource.data.uid == resource.data.uid;
     }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function immutableIfPresent(field) {
+      return !(field in resource.data) ||
+        (field in request.resource.data &&
+          request.resource.data[field] == resource.data[field]);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isOptionalNullableString(data, field, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is number &&
+          data[field] >= minVal &&
+          data[field] <= maxVal);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isOptionalTimestamp(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] is timestamp;
+    }
+
+    function isOptionalOnboardingStatus(data) {
+      return !('onboardingStatus' in data) ||
+        data.onboardingStatus in ['not_started', 'in_progress', 'completed'];
+    }
+
+    function isOptionalDocStatus(data) {
+      return !('status' in data) ||
+        data.status in ['draft', 'in_progress', 'completed'];
+    }
+
+    function isOptionalList(data, field, maxSize) {
+      return !(field in data) ||
+        (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    // ===============================================================
+    // Domain Validators (called on both create and update)
+    // ===============================================================
+
+    function isValidAthleteRoot(data, userId) {
+      return hasOnlyAllowedFields(data, [
+          'uid',
+          'onboardingStatus',
+          'createdAt',
+          'updatedAt',
+          // Legacy fields kept readable/updatable for existing athlete documents.
+          'fullName',
+          'email',
+          'dateOfBirth',
+          'gender',
+          'age',
+          'phoneNumber',
+          'weightKg',
+          'heightCm',
+          'athleticGoals',
+          'mainGoal',
+          'profileCreatedAt',
+          'profileUpdatedAt'
+        ]) &&
+        data.uid is string &&
+        data.uid == userId &&
+        isOptionalOnboardingStatus(data) &&
+        isOptionalTimestamp(data, 'createdAt') &&
+        isOptionalTimestamp(data, 'updatedAt') &&
+        isOptionalNullableString(data, 'fullName', 120) &&
+        (!('email' in data) || data.email == null || isValidEmail(data.email)) &&
+        isOptionalTimestamp(data, 'dateOfBirth') &&
+        isOptionalNullableString(data, 'gender', 40) &&
+        isOptionalNumber(data, 'age', 1, 120) &&
+        isOptionalNullableString(data, 'phoneNumber', 30) &&
+        isOptionalNumber(data, 'weightKg', 20, 300) &&
+        isOptionalNumber(data, 'heightCm', 50, 280) &&
+        isOptionalList(data, 'athleticGoals', 20) &&
+        isOptionalNullableString(data, 'mainGoal', 500) &&
+        isOptionalTimestamp(data, 'profileCreatedAt') &&
+        isOptionalTimestamp(data, 'profileUpdatedAt');
+    }
+
+    function isValidAthleteProfile(data, userId) {
+      return hasOnlyAllowedFields(data, [
+          'uid',
+          'fullName',
+          'email',
+          'dateOfBirth',
+          'gender',
+          'age',
+          'phoneNumber',
+          'weightKg',
+          'heightCm',
+          'athleticGoals',
+          'mainGoal',
+          'onboardingStatus',
+          'createdAt',
+          'updatedAt',
+          'profileCreatedAt',
+          'profileUpdatedAt'
+        ]) &&
+        data.uid is string &&
+        data.uid == userId &&
+        isOptionalNullableString(data, 'fullName', 120) &&
+        (!('email' in data) || data.email == null || isValidEmail(data.email)) &&
+        isOptionalTimestamp(data, 'dateOfBirth') &&
+        isOptionalNullableString(data, 'gender', 40) &&
+        isOptionalNumber(data, 'age', 1, 120) &&
+        isOptionalNullableString(data, 'phoneNumber', 30) &&
+        isOptionalNumber(data, 'weightKg', 20, 300) &&
+        isOptionalNumber(data, 'heightCm', 50, 280) &&
+        isOptionalList(data, 'athleticGoals', 20) &&
+        isOptionalNullableString(data, 'mainGoal', 500) &&
+        isOptionalOnboardingStatus(data) &&
+        isOptionalTimestamp(data, 'createdAt') &&
+        isOptionalTimestamp(data, 'updatedAt') &&
+        isOptionalTimestamp(data, 'profileCreatedAt') &&
+        isOptionalTimestamp(data, 'profileUpdatedAt');
+    }
+
+    function isValidAnthropometric(data, userId) {
+      return hasOnlyAllowedFields(data, [
+          'uid',
+          'athlete_name',
+          'age',
+          'gender',
+          'height_cm',
+          'weight_kg',
+          'sitting_height_cm',
+          'arm_span_cm',
+          'arm_length_cm',
+          'leg_length_cm',
+          'chest_circumference_cm',
+          'waist_circumference_cm',
+          'hip_circumference_cm',
+          'thigh_circumference_cm',
+          'calf_circumference_cm',
+          'biceps_circumference_cm',
+          'forearm_circumference_cm',
+          'bmi',
+          'status',
+          'is_draft',
+          'created_at',
+          'updated_at'
+        ]) &&
+        data.uid is string &&
+        data.uid == userId &&
+        isOptionalNullableString(data, 'athlete_name', 120) &&
+        isOptionalNumber(data, 'age', 0, 120) &&
+        isOptionalNullableString(data, 'gender', 40) &&
+        isOptionalNumber(data, 'height_cm', 0, 300) &&
+        isOptionalNumber(data, 'weight_kg', 0, 500) &&
+        isOptionalNumber(data, 'sitting_height_cm', 0, 200) &&
+        isOptionalNumber(data, 'arm_span_cm', 0, 300) &&
+        isOptionalNumber(data, 'arm_length_cm', 0, 200) &&
+        isOptionalNumber(data, 'leg_length_cm', 0, 200) &&
+        isOptionalNumber(data, 'chest_circumference_cm', 0, 300) &&
+        isOptionalNumber(data, 'waist_circumference_cm', 0, 300) &&
+        isOptionalNumber(data, 'hip_circumference_cm', 0, 300) &&
+        isOptionalNumber(data, 'thigh_circumference_cm', 0, 200) &&
+        isOptionalNumber(data, 'calf_circumference_cm', 0, 150) &&
+        isOptionalNumber(data, 'biceps_circumference_cm', 0, 150) &&
+        isOptionalNumber(data, 'forearm_circumference_cm', 0, 150) &&
+        isOptionalNumber(data, 'bmi', 0, 100) &&
+        isOptionalDocStatus(data) &&
+        isOptionalBool(data, 'is_draft') &&
+        isOptionalTimestamp(data, 'created_at') &&
+        isOptionalTimestamp(data, 'updated_at');
+    }
+
+    function isValidFitnessAssessment(data, userId) {
+      return hasOnlyAllowedFields(data, [
+          'uid',
+          'category',
+          'test_name',
+          'result_value',
+          'unit',
+          'notes',
+          'exercise_id',
+          'calibration_used',
+          'secondary_metrics',
+          'feedback',
+          'assessment_source',
+          'status',
+          'is_draft',
+          'assessed_at',
+          'createdAt',
+          'updated_at'
+        ]) &&
+        data.uid is string &&
+        data.uid == userId &&
+        data.category is string &&
+        data.category.size() >= 1 &&
+        data.category.size() <= 60 &&
+        isOptionalNullableString(data, 'test_name', 120) &&
+        isOptionalNumber(data, 'result_value', -10000, 100000) &&
+        isOptionalNullableString(data, 'unit', 30) &&
+        isOptionalNullableString(data, 'notes', 1000) &&
+        isOptionalNullableString(data, 'exercise_id', 60) &&
+        isOptionalBool(data, 'calibration_used') &&
+        (!('secondary_metrics' in data) ||
+          data.secondary_metrics == null ||
+          (data.secondary_metrics is map && data.secondary_metrics.size() <= 25)) &&
+        (!('feedback' in data) ||
+          data.feedback == null ||
+          (data.feedback is list && data.feedback.size() <= 20)) &&
+        isOptionalNullableString(data, 'assessment_source', 60) &&
+        isOptionalDocStatus(data) &&
+        isOptionalBool(data, 'is_draft') &&
+        isOptionalTimestamp(data, 'assessed_at') &&
+        isOptionalTimestamp(data, 'createdAt') &&
+        isOptionalTimestamp(data, 'updated_at');
+    }
+
+    function isValidEventPerformance(data, userId) {
+      return hasOnlyAllowedFields(data, [
+          'uid',
+          'primary_event',
+          'secondary_events',
+          'personal_best',
+          'latest_performance',
+          'target_performance',
+          'unit',
+          'training_experience',
+          'competitions',
+          'status',
+          'is_draft',
+          'created_at',
+          'updated_at'
+        ]) &&
+        data.uid is string &&
+        data.uid == userId &&
+        data.primary_event is string &&
+        data.primary_event.size() >= 1 &&
+        data.primary_event.size() <= 100 &&
+        isOptionalList(data, 'secondary_events', 10) &&
+        isOptionalNumber(data, 'personal_best', 0, 100000) &&
+        isOptionalNumber(data, 'latest_performance', 0, 100000) &&
+        isOptionalNumber(data, 'target_performance', 0, 100000) &&
+        isOptionalNullableString(data, 'unit', 20) &&
+        isOptionalNullableString(data, 'training_experience', 120) &&
+        isOptionalList(data, 'competitions', 50) &&
+        isOptionalDocStatus(data) &&
+        isOptionalBool(data, 'is_draft') &&
+        isOptionalTimestamp(data, 'created_at') &&
+        isOptionalTimestamp(data, 'updated_at');
+    }
+
+    function isValidTrainingPlan(data, userId) {
+      return hasOnlyAllowedFields(data, [
+          'uid',
+          'title',
+          'description',
+          'phase',
+          'status',
+          'notes',
+          'durationWeeks',
+          'sessions',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string &&
+        data.uid == userId &&
+        isOptionalNullableString(data, 'title', 120) &&
+        isOptionalNullableString(data, 'description', 1000) &&
+        isOptionalNullableString(data, 'phase', 60) &&
+        isOptionalDocStatus(data) &&
+        isOptionalNullableString(data, 'notes', 1000) &&
+        isOptionalNumber(data, 'durationWeeks', 1, 104) &&
+        isOptionalList(data, 'sessions', 100) &&
+        isOptionalTimestamp(data, 'createdAt') &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidInjuryRecovery(data, userId) {
+      return hasOnlyAllowedFields(data, [
+          'uid',
+          'injuryType',
+          'bodyPart',
+          'severity',
+          'status',
+          'notes',
+          'injuryDate',
+          'expectedReturnDate',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string &&
+        data.uid == userId &&
+        isOptionalNullableString(data, 'injuryType', 120) &&
+        isOptionalNullableString(data, 'bodyPart', 80) &&
+        isOptionalNullableString(data, 'severity', 40) &&
+        isOptionalNullableString(data, 'status', 40) &&
+        isOptionalNullableString(data, 'notes', 1000) &&
+        isOptionalTimestamp(data, 'injuryDate') &&
+        isOptionalTimestamp(data, 'expectedReturnDate') &&
+        isOptionalTimestamp(data, 'createdAt') &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidPerformanceRecord(data, userId) {
+      return hasOnlyAllowedFields(data, [
+          'uid',
+          'event',
+          'value',
+          'unit',
+          'notes',
+          'recordedAt'
+        ]) &&
+        data.uid is string &&
+        data.uid == userId &&
+        isOptionalNullableString(data, 'event', 100) &&
+        isOptionalNumber(data, 'value', -10000, 100000) &&
+        isOptionalNullableString(data, 'unit', 20) &&
+        isOptionalNullableString(data, 'notes', 1000) &&
+        isOptionalTimestamp(data, 'recordedAt');
+    }
+
+    // ===============================================================
+    // Per-Athlete Data Tree (athletes/{userId}/...)
+    // ===============================================================
 
     match /athletes/{userId} {
       allow read: if isOwner(userId);
-      allow create: if isOwner(userId)
-        && request.resource.data.uid == userId;
-      allow update: if isOwner(userId)
-        && (!('uid' in resource.data) || request.resource.data.uid == resource.data.uid);
+      allow create: if isOwner(userId) &&
+        isValidAthleteRoot(request.resource.data, userId);
+      allow update: if isOwner(userId) &&
+        isValidAthleteRoot(request.resource.data, userId) &&
+        (!('uid' in resource.data) || uidNotModified()) &&
+        immutableIfPresent('createdAt') &&
+        immutableIfPresent('profileCreatedAt');
       allow delete: if false;
+
+      match /athlete_profile/{profileDocId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidAthleteProfile(request.resource.data, userId);
+        allow update: if isOwner(userId) &&
+          resource.data.uid == userId &&
+          uidNotModified() &&
+          isValidAthleteProfile(request.resource.data, userId) &&
+          immutableIfPresent('createdAt') &&
+          immutableIfPresent('profileCreatedAt');
+        allow delete: if false;
+      }
 
       match /anthropometric_profiles/{profileId} {
         allow read: if isOwner(userId);
-        allow create: if isOwner(userId)
-          && request.resource.data.uid == userId;
-        allow update: if isOwner(userId)
-          && resource.data.uid == userId
-          && request.resource.data.uid == resource.data.uid;
-        allow delete: if isOwner(userId)
-          && resource.data.uid == userId;
+        allow create: if isOwner(userId) &&
+          isValidAnthropometric(request.resource.data, userId);
+        allow update: if isOwner(userId) &&
+          resource.data.uid == userId &&
+          uidNotModified() &&
+          isValidAnthropometric(request.resource.data, userId) &&
+          immutableIfPresent('created_at');
+        allow delete: if isOwner(userId) &&
+          resource.data.uid == userId;
       }
 
       match /anthropometric_history/{historyId} {
         allow read: if isOwner(userId);
-        allow create: if isOwner(userId)
-          && request.resource.data.uid == userId
-          && request.resource.data.status == 'completed';
-        allow update: if isOwner(userId)
-          && resource.data.uid == userId
-          && request.resource.data.uid == resource.data.uid
-          && request.resource.data.status == 'completed';
+        allow create: if isOwner(userId) &&
+          isValidAnthropometric(request.resource.data, userId) &&
+          request.resource.data.status == 'completed';
+        allow update: if false;
         allow delete: if false;
       }
 
       match /fitness_assessments/{assessmentId} {
         allow read: if isOwner(userId);
-        allow create: if isOwner(userId)
-          && request.resource.data.uid == userId;
-        allow update: if isOwner(userId)
-          && resource.data.uid == userId
-          && request.resource.data.uid == resource.data.uid;
-        allow delete: if isOwner(userId)
-          && resource.data.uid == userId;
+        allow create: if isOwner(userId) &&
+          isValidFitnessAssessment(request.resource.data, userId);
+        allow update: if isOwner(userId) &&
+          (!('uid' in resource.data) || (resource.data.uid == userId && uidNotModified())) &&
+          isValidFitnessAssessment(request.resource.data, userId) &&
+          immutableIfPresent('createdAt');
+        allow delete: if isOwner(userId) &&
+          resource.data.uid == userId;
+
+        match /history/{attemptId} {
+          allow read: if isOwner(userId);
+          allow create: if isOwner(userId) &&
+            isValidFitnessAssessment(request.resource.data, userId);
+          allow update: if false;
+          allow delete: if false;
+        }
+      }
+
+      match /event_performance/{profileId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidEventPerformance(request.resource.data, userId);
+        allow update: if isOwner(userId) &&
+          (!('uid' in resource.data) || (resource.data.uid == userId && uidNotModified())) &&
+          isValidEventPerformance(request.resource.data, userId) &&
+          immutableIfPresent('created_at');
+        allow delete: if isOwner(userId) &&
+          resource.data.uid == userId;
       }
 
       match /training_plans/{planId} {
-        allow read, write: if isOwner(userId);
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidTrainingPlan(request.resource.data, userId);
+        allow update: if isOwner(userId) &&
+          resource.data.uid == userId &&
+          uidNotModified() &&
+          isValidTrainingPlan(request.resource.data, userId) &&
+          immutableIfPresent('createdAt');
+        allow delete: if isOwner(userId) &&
+          resource.data.uid == userId;
+      }
+
+      match /injury_recovery/{recordId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidInjuryRecovery(request.resource.data, userId);
+        allow update: if isOwner(userId) &&
+          resource.data.uid == userId &&
+          uidNotModified() &&
+          isValidInjuryRecovery(request.resource.data, userId) &&
+          immutableIfPresent('createdAt');
+        allow delete: if isOwner(userId) &&
+          resource.data.uid == userId;
       }
 
       match /performance_records/{recordId} {
-        allow read, write: if isOwner(userId);
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidPerformanceRecord(request.resource.data, userId);
+        allow update: if isOwner(userId) &&
+          resource.data.uid == userId &&
+          uidNotModified() &&
+          isValidPerformanceRecord(request.resource.data, userId) &&
+          immutableIfPresent('recordedAt');
+        allow delete: if isOwner(userId) &&
+          resource.data.uid == userId;
       }
 
+      // Legacy subcollection (read-only for existing records; new writes go to event_performance).
       match /event_profiles/{profileId} {
         allow read: if isOwner(userId);
-        allow create: if isOwner(userId)
-          && request.resource.data.uid == userId;
-        allow update: if isOwner(userId)
-          && resource.data.uid == userId
-          && request.resource.data.uid == resource.data.uid;
-        allow delete: if isOwner(userId)
-          && resource.data.uid == userId;
+        allow write: if false;
       }
+    }
+
+    // ===============================================================
+    // Legacy Top-Level Collections (read-only for owner; no new writes)
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow write: if false;
     }
 
     match /anthropometric_profiles/{profileId} {
-      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
-      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
-      allow update: if isSignedIn()
-        && resource.data.uid == request.auth.uid
-        && request.resource.data.uid == resource.data.uid;
-      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow read: if isAuthenticated() && resource.data.uid == request.auth.uid;
+      allow write: if false;
     }
 
     match /fitness_assessments/{assessmentId} {
-      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
-      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
-      allow update: if isSignedIn()
-        && resource.data.uid == request.auth.uid
-        && request.resource.data.uid == resource.data.uid;
-      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow read: if isAuthenticated() && resource.data.uid == request.auth.uid;
+      allow write: if false;
     }
 
     match /event_performance/{performanceId} {
-      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
-      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
-      allow update: if isSignedIn()
-        && resource.data.uid == request.auth.uid
-        && request.resource.data.uid == resource.data.uid;
-      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow read: if isAuthenticated() && resource.data.uid == request.auth.uid;
+      allow write: if false;
     }
 
+    // Default deny for everything else.
     match /{document=**} {
       allow read, write: if false;
     }

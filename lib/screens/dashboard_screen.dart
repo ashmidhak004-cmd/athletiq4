@@ -23,18 +23,22 @@ class DashboardScreen extends StatefulWidget {
     required this.athleteData,
     this.authService,
     this.firestoreService,
+    this.dashboardService,
   });
 
   final AthleteOnboardingData athleteData;
   final AuthService? authService;
   final FirestoreService? firestoreService;
+  final DashboardService? dashboardService;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  final DashboardService _dashboardService = DashboardService();
+  late final DashboardService _dashboardService =
+      widget.dashboardService ??
+      DashboardService(authService: widget.authService);
 
   int _currentIndex = 0;
   ProfileCompletionSummary _completion = const ProfileCompletionSummary();
@@ -189,7 +193,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final isSelected = _currentIndex == index;
     return Expanded(
       child: InkWell(
-        onTap: () => setState(() => _currentIndex = index),
+        onTap: () {
+          setState(() => _currentIndex = index);
+          if (index == 0) {
+            _loadDashboardData();
+          }
+        },
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -254,6 +263,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           MaterialPageRoute<void>(
                             builder: (_) =>
                                 FitnessIntroScreen(uid: widget.athleteData.uid),
+                          ),
+                        );
+                        _loadDashboardData();
+                      },
+                    ),
+                    _featureCard(
+                      width,
+                      'Event & Performance Profile',
+                      Icons.emoji_events_outlined,
+                      const Color(0xFF12C5F5),
+                      () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => PerformanceProfileScreen(
+                              uid: widget.athleteData.uid,
+                            ),
                           ),
                         );
                         _loadDashboardData();
@@ -530,7 +555,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 Expanded(
                   child: Text(
                     title,
-                    maxLines: 2,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 16,

@@ -9,7 +9,7 @@ plugins {
 
 android {
     namespace = "com.athletiq.athletiq"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -50,3 +50,4 @@ kotlin {
 flutter {
     source = "../.."
 }
+

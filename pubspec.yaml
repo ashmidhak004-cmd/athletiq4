@@ -40,6 +40,8 @@ dependencies:
   cloud_firestore: ^7.3.0
   firebase_storage: ^14.2.0
   http: ^1.7.0
+  camera: ^0.12.2
+  permission_handler: ^13.1.1
 
 dev_dependencies:
   flutter_test:

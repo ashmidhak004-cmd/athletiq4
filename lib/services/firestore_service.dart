@@ -2,23 +2,40 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/athlete_onboarding_data.dart';
 import '../models/athlete_registration.dart';
+import 'auth_service.dart';
 
-/// Starter service for Cloud Firestore in AthletiQ.
+/// Organised Cloud Firestore service for AthletiQ.
 ///
-/// Prepared for storing and reading athlete profiles, fitness assessments,
-/// training plans, and performance records.
+/// Stores every athlete's private data strictly under `athletes/{uid}/`:
+/// - `athlete_profile/current`
+/// - `anthropometric_profiles/current` (managed by AnthropometricService)
+/// - `fitness_assessments/{assessmentId}` (managed by FitnessService)
+/// - `event_performance/current` (managed by PerformanceService)
+/// - `training_plans/{planId}`
+/// - `injury_recovery/{recordId}`
 class FirestoreService {
-  FirestoreService({FirebaseFirestore? firestore})
-    : _firestoreOverride = firestore;
+  FirestoreService({
+    FirebaseFirestore? firestore,
+    AuthService? authService,
+  }) : _firestoreOverride = firestore,
+       _authOverride = authService;
 
   final FirebaseFirestore? _firestoreOverride;
+  final AuthService? _authOverride;
 
   FirebaseFirestore get _db => _firestoreOverride ?? FirebaseFirestore.instance;
+  AuthService get _auth => _authOverride ?? AuthService();
 
   static const String athletesCollection = 'athletes';
+  static const String athleteProfileCollection = 'athlete_profile';
+  static const String anthropometricProfilesCollection =
+      'anthropometric_profiles';
   static const String fitnessAssessmentsCollection = 'fitness_assessments';
+  static const String eventPerformanceCollection = 'event_performance';
   static const String trainingPlansCollection = 'training_plans';
+  static const String injuryRecoveryCollection = 'injury_recovery';
   static const String performanceRecordsCollection = 'performance_records';
+  static const String currentDocument = 'current';
 
   CollectionReference<Map<String, dynamic>> get _athletes =>
       _db.collection(athletesCollection);
@@ -30,27 +47,84 @@ class FirestoreService {
     return _athletes.doc(userId).collection(subcollection);
   }
 
-  /// Creates the initial athlete profile document using [uid] as the document ID.
+  DocumentReference<Map<String, dynamic>> _athleteProfileDocRef(String uid) {
+    return _athleteSubcollection(
+      uid,
+      athleteProfileCollection,
+    ).doc(currentDocument);
+  }
+
+  /// Ensures client-side calls only read/write the signed-in user's own UID.
+  ///
+  /// When a custom [_firestoreOverride] is injected without an auth override
+  /// (e.g. isolated unit tests), falls back to the validated [requestedUid].
+  String _requireOwnedUid(String requestedUid) {
+    final trimmedUid = requestedUid.trim();
+    if (trimmedUid.isEmpty) {
+      throw FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'invalid-argument',
+        message: 'A valid athlete UID is required.',
+      );
+    }
+
+    final user = _authOverride != null
+        ? _authOverride.currentUser
+        : (_firestoreOverride == null ? _auth.currentUser : null);
+
+    if (_authOverride != null || _firestoreOverride == null) {
+      if (user == null) {
+        throw FirebaseException(
+          plugin: 'firebase_auth',
+          code: 'unauthenticated',
+          message: 'Please sign in to access your athlete data.',
+        );
+      }
+      if (user.uid != trimmedUid) {
+        throw FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'permission-denied',
+          message: 'You can only access data belonging to your own account.',
+        );
+      }
+      return user.uid;
+    }
+
+    return trimmedUid;
+  }
+
+  /// Creates the initial athlete account root doc and `athlete_profile/current`.
   Future<void> createAthleteProfile({
     required String uid,
     required String fullName,
     required String email,
-  }) {
-    return _athletes.doc(uid).set({
-      'uid': uid,
+  }) async {
+    final ownedUid = _requireOwnedUid(uid);
+    final rootRef = _athletes.doc(ownedUid);
+    final profileRef = _athleteProfileDocRef(ownedUid);
+
+    final batch = _db.batch();
+    batch.set(rootRef, {
+      'uid': ownedUid,
+      'onboardingStatus': 'not_started',
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    batch.set(profileRef, {
+      'uid': ownedUid,
       'fullName': fullName.trim(),
       'email': email.trim(),
       'onboardingStatus': 'not_started',
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    await batch.commit();
   }
 
-  /// Registers and verifies the athlete's profile document in `athletes/{uid}`.
+  /// Registers and verifies the athlete's profile under
+  /// `athletes/{uid}/athlete_profile/current` with lightweight root metadata.
   ///
-  /// Checks for an existing document first to avoid duplicates or overwriting
-  /// another athlete's data, writes the profile with unambiguous `Timestamp`
-  /// for [dateOfBirth], and verifies the stored document belongs to [uid].
+  /// Preserves existing athlete documents without duplicating personal data.
   Future<AthleteRegistrationResponse> registerAthleteProfile({
     required String uid,
     required String fullName,
@@ -58,7 +132,7 @@ class FirestoreService {
     required DateTime dateOfBirth,
     String? gender,
   }) async {
-    final trimmedUid = uid.trim();
+    final trimmedUid = _requireOwnedUid(uid);
     final trimmedName = fullName.trim();
     final trimmedEmail = email.trim();
     final trimmedGender = gender?.trim();
@@ -71,11 +145,18 @@ class FirestoreService {
       dateOfBirth.day,
     );
 
-    final docRef = _athletes.doc(trimmedUid);
-    final existingSnapshot = await docRef.get();
+    final rootRef = _athletes.doc(trimmedUid);
+    final profileRef = _athleteProfileDocRef(trimmedUid);
 
-    if (existingSnapshot.exists) {
-      final existingData = existingSnapshot.data() ?? const <String, dynamic>{};
+    final snapshots = await Future.wait([rootRef.get(), profileRef.get()]);
+    final rootSnapshot = snapshots[0];
+    final profileSnapshot = snapshots[1];
+
+    if (profileSnapshot.exists || rootSnapshot.exists) {
+      final existingData = <String, dynamic>{
+        ...rootSnapshot.data() ?? const <String, dynamic>{},
+        ...profileSnapshot.data() ?? const <String, dynamic>{},
+      };
       final existingEmail =
           (existingData['email'] as String?)?.trim().toLowerCase() ?? '';
       if (existingEmail.isNotEmpty &&
@@ -115,7 +196,14 @@ class FirestoreService {
       );
     }
 
-    await docRef.set({
+    final batch = _db.batch();
+    batch.set(rootRef, {
+      'uid': trimmedUid,
+      'onboardingStatus': 'not_started',
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    batch.set(profileRef, {
       'uid': trimmedUid,
       'fullName': trimmedName,
       'email': trimmedEmail,
@@ -125,8 +213,9 @@ class FirestoreService {
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    await batch.commit();
 
-    final verifiedSnapshot = await docRef.get();
+    final verifiedSnapshot = await profileRef.get();
     final verifiedData = verifiedSnapshot.data();
     if (!verifiedSnapshot.exists ||
         verifiedData == null ||
@@ -148,123 +237,195 @@ class FirestoreService {
     );
   }
 
-  /// Saves partial onboarding answers so incomplete profiles can resume later.
-  Future<void> savePartialOnboardingProgress(AthleteOnboardingData data) {
-    return _athletes
-        .doc(data.uid)
-        .set(
-          data.toFirestorePayload(
-            status: 'in_progress',
-            includeCreatedAt: !data.hasProfileCreatedAt,
-          ),
-          SetOptions(merge: true),
-        );
+  /// Saves partial onboarding answers under `athletes/{uid}/athlete_profile/current`.
+  Future<void> savePartialOnboardingProgress(AthleteOnboardingData data) async {
+    final ownedUid = _requireOwnedUid(data.uid);
+    final rootRef = _athletes.doc(ownedUid);
+    final profileRef = _athleteProfileDocRef(ownedUid);
+
+    final batch = _db.batch();
+    batch.set(rootRef, {
+      'uid': ownedUid,
+      'onboardingStatus': 'in_progress',
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+    batch.set(
+      profileRef,
+      data.toFirestorePayload(
+        status: 'in_progress',
+        includeCreatedAt: !data.hasProfileCreatedAt,
+      ),
+      SetOptions(merge: true),
+    );
+    await batch.commit();
   }
 
-  /// Saves the completed athlete onboarding profile in `athletes/<uid>`.
-  Future<void> saveCompleteOnboardingProfile(AthleteOnboardingData data) {
-    return _athletes
-        .doc(data.uid)
-        .set(
-          data.toFirestorePayload(
-            status: 'completed',
-            includeCreatedAt: !data.hasProfileCreatedAt,
-          ),
-          SetOptions(merge: true),
-        );
+  /// Saves the completed athlete profile under `athletes/{uid}/athlete_profile/current`.
+  Future<void> saveCompleteOnboardingProfile(AthleteOnboardingData data) async {
+    final ownedUid = _requireOwnedUid(data.uid);
+    final rootRef = _athletes.doc(ownedUid);
+    final profileRef = _athleteProfileDocRef(ownedUid);
+
+    final batch = _db.batch();
+    batch.set(rootRef, {
+      'uid': ownedUid,
+      'onboardingStatus': 'completed',
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+    batch.set(
+      profileRef,
+      data.toFirestorePayload(
+        status: 'completed',
+        includeCreatedAt: !data.hasProfileCreatedAt,
+      ),
+      SetOptions(merge: true),
+    );
+    await batch.commit();
   }
 
-  /// Fetches the athlete profile map for [uid], or `null` if not found.
+  /// Fetches the athlete profile map from `athletes/{uid}/athlete_profile/current`,
+  /// falling back to legacy fields on `athletes/{uid}` to preserve existing data.
   Future<Map<String, dynamic>?> getAthleteProfileData(String uid) async {
-    final snapshot = await _athletes.doc(uid).get();
-    return snapshot.data();
+    final ownedUid = _requireOwnedUid(uid);
+    final profileSnapshot = await _athleteProfileDocRef(ownedUid).get();
+    final rootSnapshot = await _athletes.doc(ownedUid).get();
+
+    if (!profileSnapshot.exists && !rootSnapshot.exists) {
+      return null;
+    }
+
+    return <String, dynamic>{
+      ...rootSnapshot.data() ?? const <String, dynamic>{},
+      ...profileSnapshot.data() ?? const <String, dynamic>{},
+    };
   }
 
-  /// Creates or updates an athlete profile document for [userId].
+  /// Creates or updates personal athlete profile data in `athletes/{uid}/athlete_profile/current`.
   Future<void> saveAthleteProfile({
     required String userId,
     required Map<String, dynamic> profileData,
-  }) {
-    return _athletes.doc(userId).set({
+  }) async {
+    final ownedUid = _requireOwnedUid(userId);
+    final profileRef = _athleteProfileDocRef(ownedUid);
+    final existing = await profileRef.get();
+    await profileRef.set({
       ...profileData,
+      'uid': ownedUid,
+      if (!existing.exists) 'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }
 
-  /// Fetches the athlete profile document for [userId].
+  /// Fetches the athlete profile document from `athletes/{uid}/athlete_profile/current`.
   Future<DocumentSnapshot<Map<String, dynamic>>> getAthleteProfile(
     String userId,
   ) {
-    return _athletes.doc(userId).get();
+    final ownedUid = _requireOwnedUid(userId);
+    return _athleteProfileDocRef(ownedUid).get();
   }
 
-  /// Adds a fitness assessment entry for [userId].
+  /// Adds a fitness assessment entry under `athletes/{uid}/fitness_assessments`.
   Future<DocumentReference<Map<String, dynamic>>> addFitnessAssessment({
     required String userId,
     required Map<String, dynamic> assessmentData,
   }) {
-    return _athleteSubcollection(
-      userId,
-      fitnessAssessmentsCollection,
-    ).add({...assessmentData, 'createdAt': FieldValue.serverTimestamp()});
+    final ownedUid = _requireOwnedUid(userId);
+    return _athleteSubcollection(ownedUid, fitnessAssessmentsCollection).add({
+      ...assessmentData,
+      'uid': ownedUid,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
   }
 
   /// Streams fitness assessments for [userId], newest first.
   Stream<QuerySnapshot<Map<String, dynamic>>> watchFitnessAssessments(
     String userId,
   ) {
+    final ownedUid = _requireOwnedUid(userId);
     return _athleteSubcollection(
-      userId,
+      ownedUid,
       fitnessAssessmentsCollection,
     ).orderBy('createdAt', descending: true).snapshots();
   }
 
-  /// Adds a training plan entry for [userId].
+  /// Adds a training plan entry under `athletes/{uid}/training_plans`.
   Future<DocumentReference<Map<String, dynamic>>> addTrainingPlan({
     required String userId,
     required Map<String, dynamic> planData,
   }) {
-    return _athleteSubcollection(
-      userId,
-      trainingPlansCollection,
-    ).add({...planData, 'createdAt': FieldValue.serverTimestamp()});
+    final ownedUid = _requireOwnedUid(userId);
+    return _athleteSubcollection(ownedUid, trainingPlansCollection).add({
+      ...planData,
+      'uid': ownedUid,
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
   }
 
   /// Streams training plans for [userId], newest first.
   Stream<QuerySnapshot<Map<String, dynamic>>> watchTrainingPlans(
     String userId,
   ) {
+    final ownedUid = _requireOwnedUid(userId);
     return _athleteSubcollection(
-      userId,
+      ownedUid,
       trainingPlansCollection,
     ).orderBy('createdAt', descending: true).snapshots();
   }
 
-  /// Adds a performance record entry for [userId].
+  /// Adds an injury & recovery record under `athletes/{uid}/injury_recovery`.
+  Future<DocumentReference<Map<String, dynamic>>> addInjuryRecoveryRecord({
+    required String userId,
+    required Map<String, dynamic> recordData,
+  }) {
+    final ownedUid = _requireOwnedUid(userId);
+    return _athleteSubcollection(ownedUid, injuryRecoveryCollection).add({
+      ...recordData,
+      'uid': ownedUid,
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Streams injury & recovery records for [userId], newest first.
+  Stream<QuerySnapshot<Map<String, dynamic>>> watchInjuryRecoveryRecords(
+    String userId,
+  ) {
+    final ownedUid = _requireOwnedUid(userId);
+    return _athleteSubcollection(
+      ownedUid,
+      injuryRecoveryCollection,
+    ).orderBy('createdAt', descending: true).snapshots();
+  }
+
+  /// Adds a performance record entry under `athletes/{uid}/performance_records`.
   Future<DocumentReference<Map<String, dynamic>>> addPerformanceRecord({
     required String userId,
     required Map<String, dynamic> recordData,
   }) {
-    return _athleteSubcollection(
-      userId,
-      performanceRecordsCollection,
-    ).add({...recordData, 'recordedAt': FieldValue.serverTimestamp()});
+    final ownedUid = _requireOwnedUid(userId);
+    return _athleteSubcollection(ownedUid, performanceRecordsCollection).add({
+      ...recordData,
+      'uid': ownedUid,
+      'recordedAt': FieldValue.serverTimestamp(),
+    });
   }
 
   /// Streams performance records for [userId], newest first.
   Stream<QuerySnapshot<Map<String, dynamic>>> watchPerformanceRecords(
     String userId,
   ) {
+    final ownedUid = _requireOwnedUid(userId);
     return _athleteSubcollection(
-      userId,
+      ownedUid,
       performanceRecordsCollection,
     ).orderBy('recordedAt', descending: true).snapshots();
   }
 
-  /// Updates personal athlete profile information for [uid].
+  /// Updates personal athlete profile information in
+  /// `athletes/{uid}/athlete_profile/current`.
   ///
-  /// Merges the provided fields with the existing document, verifying the
-  /// document's existence and ownership.
+  /// Preserves legacy data on `athletes/{uid}` without writing duplicates.
   Future<void> updatePersonalAthleteProfile({
     required String uid,
     required String fullName,
@@ -272,19 +433,21 @@ class FirestoreService {
     required String gender,
     required String phoneNumber,
   }) async {
-    final trimmedUid = uid.trim();
-    final docRef = _athletes.doc(trimmedUid);
+    final trimmedUid = _requireOwnedUid(uid);
+    final profileRef = _athleteProfileDocRef(trimmedUid);
+    final existing = await profileRef.get();
 
-    await docRef.set({
+    await profileRef.set({
       'uid': trimmedUid,
       'fullName': fullName.trim(),
       'age': age,
       'gender': gender,
       'phoneNumber': phoneNumber.trim(),
+      if (!existing.exists) 'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
 
-    final verified = await docRef.get();
+    final verified = await profileRef.get();
     final data = verified.data();
     if (!verified.exists || data == null || data['uid'] != trimmedUid) {
       throw FirebaseException(
